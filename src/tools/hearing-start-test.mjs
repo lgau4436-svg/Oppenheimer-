@@ -1,0 +1,15 @@
+import { chromium } from 'playwright';
+const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist', '--use-angle=swiftshader'] });
+const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+const errs = [];
+page.on('pageerror', (e) => errs.push('PAGEERROR ' + e.message));
+page.on('console', (m) => { if (m.type() === 'error' && !/404/.test(m.text())) errs.push('ERR ' + m.text().slice(0, 200)); });
+await page.goto('http://127.0.0.1:8100/hearing/index.html', { waitUntil: 'networkidle' });
+await page.waitForTimeout(800);
+await page.screenshot({ path: 'tools/v3/h_start_overlay.jpg', type: 'jpeg', quality: 75 });
+await page.click('#start');
+await page.waitForTimeout(2200);
+await page.screenshot({ path: 'tools/v3/h_click_2s.jpg', type: 'jpeg', quality: 75 });
+const t = await page.evaluate(() => window.__hearing.t);
+console.log('t after ~2.2s:', t.toFixed(2), 'errors:', errs.length ? errs.join(' | ') : 'none');
+await browser.close();

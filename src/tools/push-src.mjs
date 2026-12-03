@@ -16,6 +16,11 @@ const INCLUDE = [
   'assets/fonts/caveat-embedded.css', 'assets/fonts/caveat.css',
   'assets/voice/sample-epilogue.mp3', 'assets/voice/sample-epilogue-2.mp3',
   'tools/build-single.mjs', 'tools/publish-github.mjs', 'tools/push-src.mjs', 'tools/shot17.mjs', 'tools/shot20.mjs', 'tools/shot23.mjs', 'tools/shot24.mjs', 'tools/sweep.mjs', 'tools/lobby.mjs',
+  'tools/hearing-shots.mjs', 'tools/hearing-start-test.mjs', 'serve-hearing.py',
+  // 3D-вступление (комната допроса): прототип + библиотека кадра, лица, постобработка из vendor/addons
+  'hearing/index.html', 'hearing/main.js', 'hearing/intro.js', 'hearing/scene.js', 'hearing/room.js', 'hearing/man.js', 'hearing/textures.js', 'hearing/timeline.js', 'hearing/faces.js', 'hearing/README.md',
+  'assets/h/robb_face.jpg', 'assets/h/lawyer_face.jpg', 'assets/h/opp_face.jpg',
+  ...readdirSync('vendor/addons', { recursive: true }).filter((f) => f.endsWith('.js')).map((f) => 'vendor/addons/' + f),
 ];
 const head = await api(`/repos/${OWNER}/${REPO}/git/ref/heads/main`);
 const commit = await api(`/repos/${OWNER}/${REPO}/git/commits/${head.object.sha}`);
@@ -28,6 +33,6 @@ for (const f of INCLUDE) {
   console.log('blob', f, (buf.length / 1024).toFixed(0) + ' KB');
 }
 const t = await api(`/repos/${OWNER}/${REPO}/git/trees`, 'POST', { base_tree: commit.tree.sha, tree });
-const c = await api(`/repos/${OWNER}/${REPO}/git/commits`, 'POST', { message: 'sources v3.0 + HANDOFF', tree: t.sha, parents: [commit.sha] });
+const c = await api(`/repos/${OWNER}/${REPO}/git/commits`, 'POST', { message: 'sources v3.1 (3D intro) + HANDOFF', tree: t.sha, parents: [commit.sha] });
 await api(`/repos/${OWNER}/${REPO}/git/refs/heads/main`, 'PATCH', { sha: c.sha, force: false });
 console.log('залито файлов:', tree.length, 'всего', (total / 1024 / 1024).toFixed(2), 'MB → commit', c.sha.slice(0, 8));

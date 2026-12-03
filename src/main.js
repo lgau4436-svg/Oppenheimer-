@@ -2,6 +2,7 @@ import * as THREE from './vendor/three.module.js';
 import { chapters, sourcesNote } from './content.js';
 import { Soundscape } from './audio.js';
 import { createBlackHole } from './blackhole.js';
+import { createHearingIntro } from './hearing/intro.js';
 
 const $ = (s) => document.querySelector(s);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -555,6 +556,7 @@ let last = performance.now(), tAcc = 0, bhChecked = false;
 function loop(now) {
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now; tAcc += dt;
+  if (introActive) { requestAnimationFrame(loop); return; }   // идёт 3D-вступление (свой рендер): небо не рисуем — второй контекст не грузим
 
   // финал: медленно падаем к дыре и чуть раскачиваемся вокруг неё — фон плывёт, глубина читается
   const fin = current === chapters.length - 1;
@@ -778,6 +780,40 @@ function finishPrologue() {
   audio.stomp(false);
 }
 
+/* ── вступление: 3D-комната допроса (hearing/intro.js), пока без звука ──
+   «Войти» → чёрное → глаза открываются в комнате 2022: топот за спиной, Робб «Мистер Роберт Оппенгеймер…»,
+   морг, взгляд на руку, кулак, адвокат «Вы слышали вопрос?», «…нет» → веки смыкаются → под ними уже лежит поле
+   (пролог) → веки открываются → дальше как было: он сидит, глаз, зрачок, дыра */
+const hearingCanvas = $('#hearing'), capEl = $('#cap');
+let hearing = null, introActive = false, hearingReady = null, enterWithSound = false;   // hearingReady: null — не собрана, false — не собралась, иначе — готова
+function endHearing() {
+  introActive = false; document.body.classList.remove('intro');
+  if (hearing) { try { hearing.dispose(); } catch (e) {} hearing = null; }
+  hearingCanvas.remove(); capEl.style.opacity = '0';
+}
+function prepareHearing() {
+  if (hearingReady !== null) return;
+  try {
+    hearingReady = createHearingIntro(hearingCanvas, {
+      cap: capEl,
+      onClosed: () => {
+        // за сомкнутыми веками уже разложен первый кадр пролога: он сидит в поле
+        const pro = $('#prologue'); pro.style.transition = 'none'; pro.classList.add('on'); eyeView();
+        schedule(() => { hearingReady.openLids(1800); startPrologue(enterWithSound); }, 450);
+      },
+      onOpened: () => endHearing(),
+    });
+  } catch (e) { console.error('3D-вступление не собралось — будет сразу пролог', e); hearingReady = false; }
+}
+setTimeout(() => { if (!started) prepareHearing(); }, 1500);   // пока пользователь читает экран входа — сцена и шейдеры уже готовы
+function runHearing(withSound) {
+  if (hearingReady === null) prepareHearing();                 // нажали раньше, чем собралось, — собираем сейчас
+  if (hearingReady === false) { startPrologue(withSound); return; }
+  const h = hearingReady;
+  hearing = h; introActive = true; document.body.classList.add('intro'); window.__hearing = h;
+  h.start(600);                                               // 0.6 с в чёрном — экран входа гаснет, потом первый удар
+  schedule(() => { if (h.state !== 'done') h.abandon(); }, 45000);   // страховка: кадры не идут — не висим в чёрном
+}
 function begin(withSound) {
   if (started) return;
   started = true;
@@ -790,8 +826,12 @@ function begin(withSound) {
   const gate = $('#gate');
   gate.classList.add('hidden');
   setTimeout(() => gate.remove(), 1400);
-  // пролог (~9 с): он сидит в поле, музыки нет — только дальний топот. Камера идёт к нему, к глазу —
-  // и в зрачке открывается вселенная: дыра. Она вспыхивает у него в глазах — белое — и мы в 1923-м.
+  enterWithSound = withSound;
+  runHearing(withSound);
+}
+// пролог (~9 с): он сидит в поле, музыки нет — только дальний топот. Камера идёт к нему, к глазу —
+// и в зрачке открывается вселенная: дыра. Она вспыхивает у него в глазах — белое — и мы в 1923-м.
+function startPrologue(withSound) {
   prologue = true; document.body.classList.add('pro');
   const pro = $('#prologue'), wide = $('#pro-wide'), eye = $('#pro-eye');
   pro.classList.add('on');

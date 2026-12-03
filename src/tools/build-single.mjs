@@ -4,13 +4,16 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 
 let html = readFileSync('index.html', 'utf8');
 let css = readFileSync('style.css', 'utf8');
-const js = readFileSync('dist/bundle.js', 'utf8');
+let js = readFileSync('dist/bundle.js', 'utf8');
 const fontCss = readFileSync('assets/fonts/caveat-embedded.css', 'utf8');
 
 const b64 = (p) => readFileSync(p).toString('base64');
 css = css.replace(/url\(assets\/chalkboard\.jpg\)/g, () => `url(data:image/jpeg;base64,${b64('assets/chalkboard.jpg')})`);
 css = css.replace(/url\(assets\/mesa\.jpg\)/g, () => `url(data:image/jpeg;base64,${b64('assets/mesa.jpg')})`);
 for (const f of ['pro-wide.jpg', 'pro-eye.jpg', 'field.jpg']) html = html.replace(`src="assets/${f}"`, () => `src="data:image/jpeg;base64,${b64('assets/' + f)}"`);
+// лица для 3D-вступления (hearing/faces.js): в прототипе это файлы '../assets/h/…', рядом с одним HTML их нет — data-URI
+for (const f of ['robb_face', 'lawyer_face', 'opp_face']) js = js.split(`../assets/h/${f}.jpg`).join(`data:image/jpeg;base64,${b64(`assets/h/${f}.jpg`)}`);
+if (/assets\/h\//.test(js)) throw new Error('в бандле остался внешний путь к лицам (assets/h/)');
 
 if (/<\/script|<\/style|<script|<!--/i.test(js)) throw new Error('в бандле есть недопустимые для inline-скрипта последовательности');
 

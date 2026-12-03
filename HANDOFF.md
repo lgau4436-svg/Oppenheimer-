@@ -60,7 +60,7 @@
 
 - **Сайт (production):** https://lgau4436-svg.github.io/Oppenheimer-/ — кэш Pages 600 с; после публикации проверять размер файла через curl.
 - **Репозиторий:** `https://github.com/lgau4436-svg/Oppenheimer-` (public, ветка `main`).
-  - В корне — `index.html`: **собранный одиночный файл** (~2.0 МБ: CSS, шрифт Caveat, 5 картинок base64, минифицированный JS-бандл внутри). Его обслуживает Pages. Руками его не править.
+  - В корне — `index.html`: **собранный одиночный файл** (~2.2 МБ: CSS, шрифт Caveat, 5 картинок + 3 лица base64, минифицированный JS-бандл внутри). Его обслуживает Pages. Руками его не править.
   - `src/` — исходники (структура ниже). Работать здесь.
   - `HANDOFF.md` — этот файл (без токена).
 - **Токен GitHub (fine-grained PAT «Oppenheimer»):** пользователь даст его в чате. Права: только репозиторий `Oppenheimer-`,
@@ -81,10 +81,18 @@ assets/pro-wide.jpg, pro-eye.jpg        пролог: он в кресле в п
 assets/field.jpg                       финальное поле с домиком (фото-референс OBSIDIAN SOUNDFIELDS)
 assets/fonts/caveat-embedded.css        шрифт Caveat с base64-woff2 (внешних запросов нет)
 assets/voice/sample-epilogue.mp3        отклонён (женский, voice-00); sample-epilogue-2.mp3 — voice-01, ждёт вердикта
-tools/build-single.mjs                  собирает одиночный HTML → dist/site.html и public/index.html
+assets/h/{opp,robb,lawyer}_face.jpg     лица для 3D-вступления (512×640, фон заменён на тон кожи; инлайнятся в бандл как data-URI)
+hearing/                                3D-вступление «Комната 2022» (см. §5.0): intro.js — кадр как библиотека, main.js — обвязка прототипа,
+                                       scene/room/man/textures/timeline/faces.js; hearing/README.md — архитектура и таймлайн
+vendor/addons/                          postprocessing (EffectComposer, RenderPass, ShaderPass, UnrealBloomPass, OutputPass, Pass, MaskPass),
+                                       shaders (Copy, LuminosityHighPass, Output), geometries/RoundedBoxGeometry — только для вступления
+serve-hearing.py [порт]                 dev-сервер прототипа вступления: корень проекта, `/` → 302 на /hearing/index.html
+tools/build-single.mjs                  собирает одиночный HTML → dist/site.html и public/index.html (инлайнит и лица)
 tools/publish-github.mjs                публикует public/index.html → index.html в корень репозитория (Git Data API)
 serve.py                               dev-сервер: public/ на :8000 с Cache-Control: no-store
 tools/shot24.mjs, sweep.mjs, lobby.mjs, shot17.mjs   headless-проверки (playwright)
+tools/intro-test.mjs, intro-transition-test.mjs        проверка вступления на :8000 (кадры по seek, переход «веки → поле» через __hearing.hold)
+tools/hearing-shots.mjs, hearing-start-test.mjs        скриншоты/старт прототипа на :8100
 package.json                           зависимости (three вендорный; нужны esbuild и playwright)
 REFERENCES.md                          все референсы пользователя с комментариями
 ```
@@ -100,9 +108,9 @@ REFERENCES.md                          все референсы пользов�
 git clone https://github.com/lgau4436-svg/Oppenheimer-.git && cd Oppenheimer-/src
 npm init -y >/dev/null 2>&1; npm i esbuild playwright; npx playwright install chromium
 
-# сборка (cwd = src/)
-npx esbuild main.js --bundle --format=esm --minify --target=es2020 --outfile=dist/bundle.js
-node tools/build-single.mjs            # → dist/site.html + public/index.html (~2.0 MB)
+# сборка (cwd = src/). Аlias нужен, потому что hearing/*.js импортируют 'three' и 'three/addons/...' (в прототипе их разворачивает importmap)
+npx esbuild main.js --bundle --format=esm --minify --target=es2020 --alias:three=./vendor/three.module.js --alias:three/addons=./vendor/addons --outfile=dist/bundle.js
+node tools/build-single.mjs            # → dist/site.html + public/index.html (~2.2 MB); ругается, если в бандле остались пути assets/h/
 
 # локальная проверка
 python3 serve.py                       # http://127.0.0.1:8000/ (отдаёт public/, no-store)
@@ -121,9 +129,25 @@ Swiftshader очень медленный (~1 кадр/с при 1280×800): т�
 
 ---
 
-## 5. Текущее состояние: v3.0 (опубликована, ждёт правок пользователя)
+## 5. Текущее состояние: v3.1 (опубликована, ждёт правок пользователя)
 
-### 5.1 Пролог (`begin()` в main.js, ≈8.7 с)
+### 5.0 3D-вступление «Комната 2022» (`runHearing()` в main.js → `hearing/intro.js`, ≈24 с, без звука)
+- «Войти» → `begin()` как прежде (звук/гироскоп/HUD), но вместо пролога сразу `runHearing(withSound)`: на канвасе `#hearing`
+  (z 26, над `#prologue`, под `#gate` z 28) собирается та же сцена, что и в прототипе `/hearing/`. Главный цикл неба на это время
+  остановлен (`introActive` — второй WebGL-контекст не грузим). HUD скрыт (`body.intro`). Субтитры — `#cap` (Georgia, низ экрана).
+- Таймлайн (wall-clock, см. `hearing/timeline.js`): 0–3 топот за спиной (только картинка: веки почти сомкнуты, 3 толчка) · 3–6.4 Робб
+  «Мистер Роберт Оппенгеймер…» ×2 (субтитры) · 5–6.3 влёт из-за плеча в его глаза · 6.7–7.7 морг · 7.8–13.5 взгляд на руку, подтягиваем ·
+  13.6–15.3 левая в кулак по пальцу · 15.4–17.1 голова вверх · 17.25 адвокат «Вы слышали вопрос?» · 18.7–19.7 «…нет.» ·
+  **20.4–21.8 веки смыкаются** (расфокус + виньетка) → `onClosed` → 0.45 с черноты → **веки открываются за 1.8 с уже на поле**
+  (канвас становится прозрачным там, где веки разошлись — `CurtainPass`, alpha = dark) → `onOpened` → `dispose()` (рендер, контекст), канвас удаляется.
+- В момент начала открытия век запускается пролог (`startPrologue()` = прежний код `begin()` без входа): под чёрными веками `#prologue`
+  уже включён (`transition: none`), камера неба — `eyeView()`. Дальше всё как в §5.1. Топот слышен с первой секунды поля.
+- Отладка: `window.__hearing` (после «Войти»): `.seek(t)` (замораживает), `.play()`, `.hold({close: 0.5, open: 0.5} | null)`, `.state`, `.dbg()`.
+  Быстрый прогон: `__hearing.seek(20.2); __hearing.play()` → переход. Страховка: через 45 с `abandon()` — если кадры не идут, уходим в пролог.
+  Если сцена не собралась (try/catch) — сразу пролог, сайт не ломается.
+- Прототип отдельно: `python3 serve-hearing.py 8100` → `/hearing/index.html` (там после «нет» — свободный обзор, а не веки).
+
+### 5.1 Пролог (`startPrologue()` в main.js, ≈8.7 с; раньше был `begin()`)
 - Кнопки входа: «Войти · со звуком» / «войти без звука» (`#btn-enter`, `#btn-enter-silent`). Топот играет только со звуком.
 - 0 с: кадр — он в шляпе, в кресле, один в туманном поле (`#pro-wide`), интерфейс скрыт (`body.pro`), идёт **дальний топот**
   (`audio.stomp(true, true)`, удар каждые 900 мс, LP 900 Гц, громкость 0.35→0.8 за 9 с). Музыки нет.
@@ -267,7 +291,8 @@ myers gm .4/0/.3/56 · blood gm .4/0/.3/56 · liverpool bb .5/0/.4/60 · sin dm 
 - **v1:** 12 глав, меловые панели, созвездия, Солнце → дыра после Тринити, процедурный звук, хостинг на Pages. Заморожено, потом разрешены точечные правки.
 - **v2 / v2.1 (опубликовано, одобрено):** масштаб и близость дыры; «пещерная» амбиентика; топот толпы → обрыв (Нолан); музыка обрывается → звенящая тишину → звук мела; ближняя пыль; образец мужского глубокого голоса. Исправлены: баг свайпа (`panelScrolls`), нижние панели + дистанция камеры.
 - **v2.2 (опубликовано):** пролог (кресло → глаз, дальний топот, без музыки), **солнце удалено полностью**, новый шейдер диска + sharpen/bloom + `uFlare`, качество повышено, главы после вспышки смотрят на дыру сбоку, гироскоп, Гейгер по главам + последствие перескока вспышки, один `scare()`, сценарный эпилог (тема → вспышка TON 618 → белое → чернота → поле + лобби), сборка инлайнит 3 новые картинки. Затем тюнинг: контраст диска, буфер на телефоне, `body.pro`.
-- **v3.0 (опубликовано, текущая):** новый пролог-наезд (см. §5.1), пролог 8.7 с вместо 13.8; топот слышен на телефоне; диск «как Гаргантюа», камера ближе и ниже, непрерывный облёт дыры; главы «Сжатие» и «Благодарность»; выход из лобби; настроения по id; 14 глав; `dt` кламп 0.1.
+- **v3.1 (опубликовано, текущая):** в начало сайта встало 3D-вступление «Комната 2022» (первое лицо, допрос 1954: Робб, рука, кулак, адвокат, «…нет»), затем скромный переход «веки сомкнулись → открылись на поле» в прежний пролог (§5.0). Звук вступления отложен пользователем (тишина). Исходники `hearing/` + `vendor/addons` залиты в `src/`.
+- **v3.0:** новый пролог-наезд (см. §5.1), пролог 8.7 с вместо 13.8; топот слышен на телефоне; диск «как Гаргантюа», камера ближе и ниже, непрерывный облёт дыры; главы «Сжатие» и «Благодарность»; выход из лобби; настроения по id; 14 глав; `dt` кламп 0.1.
 - **Отвергнуто / не делать:** женский голос; солнце-спрайт; BH как меш/Blender/модель с GitHub (только вычисление); закадровый русский дубль фильма; длинный список мелких звуков в финале; 18+; «слишком много пафоса» (v1) — но drama нужна; e2b-превью, localhost.run, безаккаунтные хостинги; туннели — только cloudflare (`--protocol http2 --ha-connections 2 --retries 1000000`) и tunnelmole.
 
 ---

@@ -61,7 +61,7 @@ html, body {
 
 /* ── вход ── */
 #gate {
-  position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; text-align: center;
+  position: fixed; inset: 0; z-index: 28;   /* выше 3D-вступления (26) и вспышки (27), ниже HUD (30): кнопки входа видны, а вступление гаснет под ним */ display: grid; place-items: center; text-align: center;
   padding: 24px; overflow: auto;
   background: radial-gradient(ellipse at 50% 55%, rgba(4,5,12,.55), rgba(4,5,12,.94) 78%);
   transition: opacity 1.2s ease;
@@ -211,6 +211,11 @@ body.pro #progress, body.pro #hint-next { opacity: 0; }
 /* пролог: никакого интерфейса — только кадр */
 body.pro #hud, body.pro #progress, body.pro #hint-next { opacity: 0 !important; pointer-events: none; transition: opacity 1s; }
 #prologue img { will-change: transform, opacity; }
+
+/* 3D-вступление (комната допроса): тот же слой, что пролог, но выше него по порядку; субтитры — внизу, по-киношному */
+#hearing { position: fixed; inset: 0; width: 100%; height: 100%; display: block; z-index: 26; pointer-events: none; visibility: hidden; }
+#cap { position: fixed; left: 0; right: 0; bottom: 6vh; z-index: 26; text-align: center; font-family: Georgia, 'Times New Roman', serif; font-size: 17px; line-height: 1.4; color: #e8e2d4; opacity: 0; transition: opacity .4s; text-shadow: 0 1px 6px #000; pointer-events: none; letter-spacing: .02em; padding: 0 24px; }
+body.intro #hud, body.intro #progress, body.intro #hint-next { opacity: 0 !important; pointer-events: none; transition: opacity 1s; }
 
 /* расчёты: формулы пишутся мелом на панели, как на доске */
 .formulas { margin: 0 0 22px; padding: 14px 0 10px; border-top: 1px dashed rgba(255,255,255,.08); border-bottom: 1px dashed rgba(255,255,255,.08); }

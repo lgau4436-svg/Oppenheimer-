@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Комната 2022 — допрос</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;color:#d8d2c4;font-family:Georgia,'Times New Roman',serif}
+  #c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+  #start{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px;
+    background:#000;color:#cfc8b8;font-size:15px;letter-spacing:.22em;text-transform:uppercase;cursor:pointer;z-index:5}
+  #start small{font-size:11px;letter-spacing:.14em;color:#8a8478;text-transform:none}
+  #cap{position:fixed;left:0;right:0;bottom:6vh;text-align:center;font-size:17px;color:#e8e2d4;opacity:0;transition:opacity .4s;
+    text-shadow:0 1px 6px #000;pointer-events:none;letter-spacing:.02em;padding:0 24px}
+  #hint{position:fixed;top:14px;right:16px;font-size:11px;color:#6f6a5e;letter-spacing:.14em;text-transform:uppercase;opacity:0;transition:opacity 1s}
+</style>
+<script type="importmap">
+{ "imports": { "three": "../vendor/three.module.js", "three/addons/": "../vendor/addons/" } }
+</script>
+<script type="module" src="./main.js"></script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="start">Комната 2022<small>нажмите, чтобы войти</small></div>
+<div id="cap"></div>
+<div id="hint">потяните, чтобы осмотреться</div>
+</body>
+</html>
