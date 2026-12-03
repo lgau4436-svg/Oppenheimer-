@@ -1,0 +1,16 @@
+import { chromium } from 'playwright';
+const browser = await chromium.launch({ headless: true, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const page = await browser.newPage({ viewport: { width: 800, height: 500 } });
+await page.goto('http://127.0.0.1:8000/', { waitUntil: 'load' });
+await page.waitForTimeout(500);
+await page.click('#btn-enter-silent');
+await page.waitForTimeout(2500);
+await page.evaluate(() => { document.body.classList.add('lobby'); });
+await page.waitForTimeout(200);
+await page.mouse.wheel(0, 120);
+await page.waitForTimeout(1500);
+console.log('exiting:', await page.evaluate(() => document.body.dataset.exiting || 'no'), '| blackout:', await page.evaluate(() => getComputedStyle(document.getElementById('blackout')).opacity));
+let nav = false; page.on('framenavigated', () => { nav = true; });
+await page.waitForTimeout(9000);
+console.log('reloaded:', nav, '| gate:', await page.evaluate(() => !!document.getElementById('gate')));
+await browser.close();

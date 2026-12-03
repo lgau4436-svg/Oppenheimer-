@@ -1,0 +1,17 @@
+{
+  "name": "oppenheimer-sky",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Внутреннее небо — интерактивная документальная история о Роберте Оппенгеймере",
+  "type": "module",
+  "scripts": {
+    "start": "python3 -m http.server 8000 --bind 0.0.0.0"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "playwright": "^1.65.2"
+  }
+}

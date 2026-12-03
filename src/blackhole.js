@@ -1,0 +1,282 @@
+// Чёрная дыра Шварцшильда, посчитанная по-настоящему: для каждого пикселя трассируется луч света
+// в поле тяготения (уравнение геодезической фотона), диск — тонкий аккреционный с доплер-свечением,
+// звёзды за дырой линзируются. Без единой текстуры и без мешей.
+import * as THREE from './vendor/three.module.js';
+
+const VERT = /* glsl */ `
+varying vec2 vUv;
+void main() { vUv = uv; gl_Position = vec4(position.xy, 0.9999, 1.0); }
+`;
+
+const FRAG = /* glsl */ `
+precision highp float;
+varying vec2 vUv;
+uniform vec2 uRes;
+uniform vec3 uCamPos;    // камера в радиусах Шварцшильда, относительно дыры
+uniform mat3 uCamRot;    // ориентация камеры в мире
+uniform float uTanFov;
+uniform float uTime;
+uniform vec3 uDiskN;     // нормаль плоскости диска
+uniform float uInner;
+uniform float uOuter;
+uniform float uDisk;     // яркость диска
+uniform float uHole;     // 0..1 — есть ли дыра (появление)
+uniform float uSteps;    // лимит шагов интегрирования (качество)
+uniform float uFlare;    // 0..1 — вспышка квазара в финале
+
+const float R_INF = 36.0;        // радиус «сферы влияния»: дальше луч прямой
+const float B_CRIT = 2.5981;     // 3*sqrt(3)/2 — прицельный параметр края тени
+
+vec3 gE1, gE2;                   // базис плоскости диска
+
+float hash31(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+float hash21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+
+// шум с периодом по второй оси (чтобы полосы диска замыкались по кругу)
+float vnoise(vec2 p, float py) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float y0 = mod(i.y, py), y1 = mod(i.y + 1.0, py);
+  float a = hash21(vec2(i.x, y0)), b = hash21(vec2(i.x + 1.0, y0));
+  float c = hash21(vec2(i.x, y1)), d = hash21(vec2(i.x + 1.0, y1));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+float fbm(vec2 p, float py) {
+  float v = 0.0, a = 0.5;
+  for (int i = 0; i < 3; i++) { v += a * vnoise(p, py); p = p * 2.0; py *= 2.0; a *= 0.5; }
+  return v;
+}
+
+vec3 starLayer(vec3 d, float scale, float thresh, float gain) {
+  vec3 q = d * scale; vec3 id = floor(q); vec3 f = q - id;
+  float h = hash31(id);
+  if (h < thresh) return vec3(0.0);
+  vec3 sp = vec3(hash31(id + 1.3), hash31(id + 2.7), hash31(id + 4.1)) * 0.5 + 0.25;
+  float dist = length(f - sp);
+  float m = pow(clamp(1.0 - dist * 3.2, 0.0, 1.0), 9.0);
+  float tint = hash31(id + 7.9);
+  vec3 col = mix(vec3(0.72, 0.84, 1.0), vec3(1.0, 0.88, 0.68), tint);
+  return col * m * gain * (0.45 + 0.55 * tint);
+}
+
+vec3 sky(vec3 d) {
+  vec3 col = vec3(0.0012, 0.0016, 0.0037);
+  float band = dot(d, normalize(vec3(0.35, 0.75, 0.45)));
+  float dust = exp(-band * band * 14.0) * (0.45 + 0.55 * fbm(d.xy * 4.0 + d.z * 2.0, 1e5));
+  col += vec3(0.012, 0.010, 0.019) * dust;
+  col += starLayer(d, 60.0, 0.88, 0.75);
+  col += starLayer(d, 130.0, 0.90, 0.4);
+  col += starLayer(d, 18.0, 0.84, 1.5);
+  return col;
+}
+
+// цвет диска в точке пересечения p; v — направление луча.
+// Диск — как в «Интерстелларе»: тонкие борозды, частые по радиусу и долгие по углу (как на пластинке),
+// редкие широкие тёмные полосы, лёгкая турбулентность. Цвет — почти белый у края тени, пыльно-бежевый наружу.
+vec3 diskColor(vec3 p, vec3 v, out float alpha) {
+  float r = length(p);
+  float t = clamp((r - uInner) / (uOuter - uInner), 0.0, 1.0);
+  float dens = smoothstep(0.0, 0.04, t) * (1.0 - smoothstep(0.60, 1.0, t));
+  float phi = atan(dot(p, gE2), dot(p, gE1));
+  float omega = 0.9 / pow(r, 1.5);                       // кеплеровское вращение: внутри быстрее
+  float a = (phi - uTime * omega) * 0.1591549;      // в оборотах
+  float lr = log(r);
+  float warp = fbm(vec2(lr * 5.0, a * 3.0), 3.0) - 0.5;                      // турбулентность: борозды волнистые
+  float g1 = vnoise(vec2(lr * 34.0 + warp * 0.5, a * 2.0 + warp * 0.12), 2.0);
+  float g2 = vnoise(vec2(lr * 15.0 - warp * 0.35, a * 3.0), 3.0);
+  float g3 = fbm(vec2(lr * 7.0 + warp, a * 4.0), 4.0);
+  float lanes = fbm(vec2(lr * 3.0 + warp * 0.6, a * 2.0), 2.0);             // крупные тёмные «дороги»
+  float streak = 0.42 * g1 + 0.30 * g2 + 0.28 * g3;
+  streak = smoothstep(0.24, 0.76, streak) * (0.45 + 0.55 * lanes);      // резкие тёмные борозды между яркими гребнями
+  // доплер: сторона, идущая к наблюдателю, ярче и чуть голубее
+  vec3 tang = normalize(cross(uDiskN, p));
+  float beta = sqrt(0.5 / max(r, 1.2));
+  float cosT = dot(tang, -v);
+  float doppler = sqrt(1.0 - beta * beta) / (1.0 - beta * cosT);
+  float beam = pow(doppler, 1.3);
+  float gred = sqrt(max(1.0 - 1.0 / r, 0.0));            // гравитационное красное смещение
+  float hot = pow(1.0 - t, 1.6);
+  vec3 col = mix(vec3(0.78, 0.62, 0.44), vec3(1.0, 0.93, 0.76), smoothstep(0.0, 0.55, hot));
+  col = mix(col, vec3(1.0, 0.99, 0.95), smoothstep(0.7, 1.0, hot));
+  col = mix(col, col * vec3(0.85, 0.92, 1.2), clamp((doppler - 1.0) * 1.1, 0.0, 0.5));
+  float body = 0.25 + 2.4 * streak;
+  float lum = uDisk * (0.75 + 1.1 * hot) * body * beam * gred;
+  lum += uDisk * hot * hot * 0.7;                          // белая кромка у края тени
+  alpha = clamp(dens * (0.7 + 0.3 * streak) * 1.5, 0.0, 1.0);
+  return col * lum;
+}
+
+vec3 toSRGB(vec3 c) {
+  c = max(c, 0.0);
+  return mix(pow(c, vec3(1.0 / 2.4)) * 1.055 - 0.055, c * 12.92, vec3(lessThanEqual(c, vec3(0.0031308))));
+}
+
+void main() {
+  vec2 ndc = vUv * 2.0 - 1.0;
+  float aspect = uRes.x / uRes.y;
+  vec3 dir = normalize(uCamRot * normalize(vec3(ndc.x * uTanFov * aspect, ndc.y * uTanFov, -1.0)));
+
+  gE1 = normalize(cross(uDiskN, vec3(0.0, 0.0, 1.0)));
+  gE2 = cross(uDiskN, gE1);
+
+  vec3 col;
+  if (uHole < 0.001) {
+    col = sky(dir);
+  } else {
+    vec3 p = uCamPos, v = dir;
+    vec3 hv = cross(p, v);
+    float h2 = dot(hv, hv);                 // квадрат прицельного параметра (сохраняется)
+    float b = dot(p, v);
+    float c = dot(p, p) - R_INF * R_INF;
+    float disc = b * b - c;
+    bool far = disc < 0.0 || -b < 0.0;      // луч не задевает сферу влияния
+    if (!far) p += v * max(-b - sqrt(disc), 0.0);
+
+    vec3 acc = vec3(0.0);
+    float trans = 1.0;
+    bool captured = false;
+    if (!far) {
+      for (int i = 0; i < 460; i++) {
+        if (float(i) >= uSteps) { captured = true; break; }
+        float r2 = dot(p, p), r = sqrt(r2);
+        if (r < 1.0) { captured = true; break; }                 // горизонт событий
+        if (r > R_INF && dot(p, v) > 0.0) break;                 // улетел
+        // шаг — по длине пути, а не по параметру: у горизонта |v| растёт, и иначе лучи «проскакивают» диск
+        float dt = (0.03 + 0.04 * r) / max(length(v), 1.0);
+        // leapfrog: a = -3/2 * h^2 * p / r^5  — точная форма орбиты фотона
+        v += -1.5 * h2 * p / (r2 * r2 * r) * (0.5 * dt);
+        vec3 pn = p + v * dt;
+        float rn2 = dot(pn, pn);
+        v += -1.5 * h2 * pn / (rn2 * rn2 * sqrt(rn2)) * (0.5 * dt);
+        // пересечение плоскости диска на шаге
+        float d0 = dot(p, uDiskN), d1 = dot(pn, uDiskN);
+        if (d0 * d1 < 0.0) {
+          vec3 pc = mix(p, pn, d0 / (d0 - d1));
+          float rc = length(pc);
+          if (rc > uInner && rc < uOuter) {
+            float al; vec3 dc = diskColor(pc, normalize(v), al);
+            acc += trans * al * dc;
+            trans *= (1.0 - al);
+            if (trans < 0.02) break;
+          }
+        }
+        p = pn;
+      }
+    }
+    col = captured ? acc : acc + trans * sky(normalize(v));
+    // тонкое фотонное кольцо на краю тени
+    float ring = exp(-abs(sqrt(h2) - B_CRIT) * 3.2);
+    col += ring * (0.3 + 0.9 * uDisk) * vec3(1.0, 0.9, 0.78) * 0.3;
+    col = mix(sky(dir), col, uHole);
+    col *= 1.0 + 7.0 * uFlare;
+  }
+
+  col = col / (1.0 + col * 0.35);
+  col = toSRGB(col);
+  col += (hash21(vUv * uRes + fract(uTime) * 17.0) - 0.5) / 255.0;
+  gl_FragColor = vec4(col, 1.0);
+}
+`;
+
+// композитинг: лёгкая резкость (буфер уменьшенный — иначе «мыло») и мягкое свечение вокруг яркого
+const COMP_FRAG = /* glsl */ `
+uniform sampler2D uTex; uniform vec2 uTexel; uniform float uBloom; varying vec2 vUv;
+vec3 s(vec2 o) { return texture2D(uTex, vUv + o * uTexel).rgb; }
+void main() {
+  vec3 c = s(vec2(0.0));
+  vec3 b = s(vec2(1.0, 0.0)) + s(vec2(-1.0, 0.0)) + s(vec2(0.0, 1.0)) + s(vec2(0.0, -1.0));
+  c += (c - b * 0.25) * 0.9;
+  vec3 g = s(vec2(6.0, 0.0)) + s(vec2(-6.0, 0.0)) + s(vec2(0.0, 6.0)) + s(vec2(0.0, -6.0))
+         + s(vec2(4.0, 4.0)) + s(vec2(-4.0, -4.0)) + s(vec2(4.0, -4.0)) + s(vec2(-4.0, 4.0));
+  g *= 0.125;
+  c += max(g - 0.5, 0.0) * 0.7 * uBloom;
+  gl_FragColor = vec4(max(c, 0.0), 1.0);
+}
+`;
+
+export function createBlackHole(renderer, scene, opts) {
+  const uniforms = {
+    uRes: { value: new THREE.Vector2(2, 2) },
+    uCamPos: { value: new THREE.Vector3() },
+    uCamRot: { value: new THREE.Matrix3() },
+    uTanFov: { value: Math.tan(THREE.MathUtils.degToRad(55 / 2)) },
+    uTime: { value: 0 },
+    uDiskN: { value: opts.diskNormal.clone().normalize() },
+    uInner: { value: 2.9 },
+    uOuter: { value: 8.5 },
+    uDisk: { value: 1 },
+    uHole: { value: 0 },
+    uSteps: { value: opts.steps ?? 420 },
+    uFlare: { value: 0 },
+  };
+  const mat = new THREE.ShaderMaterial({ uniforms, vertexShader: VERT, fragmentShader: FRAG, depthTest: false, depthWrite: false });
+  const bhScene = new THREE.Scene();
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
+  quad.frustumCulled = false;
+  bhScene.add(quad);
+  const bhCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+  // композитинг: дыра рисуется в уменьшенный буфер, отсюда — на весь экран первым слоем
+  const comp = new THREE.Mesh(
+    new THREE.PlaneGeometry(2, 2),
+    new THREE.ShaderMaterial({ uniforms: { uTex: { value: null }, uTexel: { value: new THREE.Vector2(0.5, 0.5) }, uBloom: { value: 0.5 } }, vertexShader: VERT, fragmentShader: COMP_FRAG, depthTest: false, depthWrite: false }),
+  );
+  comp.frustumCulled = false;
+  comp.name = 'bh-sky';
+  comp.renderOrder = -1000;
+  scene.add(comp);
+
+  let rt = null;
+  let disabled = false;
+  let quality = opts.quality;
+  function resize() {
+    const dpr = renderer.getPixelRatio() * (innerWidth < 900 ? 0.75 : 1);   // на телефоне буфер чуть меньше: качество важнее, а 2x-пиксели глаз не различает
+    const w = Math.max(4, Math.round(innerWidth * dpr * quality));
+    const h = Math.max(4, Math.round(innerHeight * dpr * quality));
+    if (rt) rt.dispose();
+    rt = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false, stencilBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    comp.material.uniforms.uTex.value = rt.texture;
+    comp.material.uniforms.uTexel.value.set(1 / w, 1 / h);
+    uniforms.uRes.value.set(w, h);
+  }
+  resize();
+
+  // разрешение подстраивается под устройство: медленно — уменьшаем, быстро — увеличиваем
+  let ema = 16, acc = 0;
+  function adapt(dt) {
+    ema += (dt * 1000 - ema) * 0.05;
+    acc += dt;
+    if (acc < 2.5) return;
+    acc = 0;
+    // сначала режем шаги (дешевле для глаза), и только потом разрешение — и не ниже 0.6, иначе «мыло»
+    if (ema > 30 && (quality > 0.6 || uniforms.uSteps.value > 320)) {
+      if (uniforms.uSteps.value > 320) uniforms.uSteps.value = Math.max(320, uniforms.uSteps.value - 60);
+      else { quality = Math.max(0.65, quality * 0.85); resize(); }
+    } else if (ema < 14 && quality < opts.maxQuality) {
+      quality = Math.min(opts.maxQuality, quality * 1.12);
+      resize();
+    }
+  }
+
+  function render(camera, t) {
+    if (disabled) return;
+    camera.updateMatrixWorld();
+    uniforms.uCamPos.value.copy(camera.position).sub(opts.pos).divideScalar(opts.rs);
+    uniforms.uCamRot.value.setFromMatrix4(camera.matrixWorld);
+    uniforms.uTime.value = t;
+    renderer.setRenderTarget(rt);
+    renderer.render(bhScene, bhCam);
+    renderer.setRenderTarget(null);
+  }
+
+  return {
+    uniforms, render, resize, adapt,
+    // если шейдер не собрался (слабый GPU) — прячем слой, небо остаётся обычным
+    disable: () => { disabled = true; comp.visible = false; },
+    get disabled() { return disabled; },
+    setBloom: (v) => { comp.material.uniforms.uBloom.value = v; },
+    setFov: (deg) => { uniforms.uTanFov.value = Math.tan(THREE.MathUtils.degToRad(deg / 2)); },
+    setQuality: (q) => { quality = q; resize(); },
+    get quality() { return quality; },
+  };
+}
