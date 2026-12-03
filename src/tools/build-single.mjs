@@ -1,0 +1,28 @@
+// Собирает один самодостаточный HTML: стили, шрифт, картинки (base64) и JS-бандл внутри.
+// Замены — только через функции: в минифицированном коде встречаются `$&`, `$'` и т.п.
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+
+let html = readFileSync('index.html', 'utf8');
+let css = readFileSync('style.css', 'utf8');
+const js = readFileSync('dist/bundle.js', 'utf8');
+const fontCss = readFileSync('assets/fonts/caveat-embedded.css', 'utf8');
+
+const b64 = (p) => readFileSync(p).toString('base64');
+css = css.replace(/url\(assets\/chalkboard\.jpg\)/g, () => `url(data:image/jpeg;base64,${b64('assets/chalkboard.jpg')})`);
+css = css.replace(/url\(assets\/mesa\.jpg\)/g, () => `url(data:image/jpeg;base64,${b64('assets/mesa.jpg')})`);
+for (const f of ['pro-wide.jpg', 'pro-eye.jpg', 'field.jpg']) html = html.replace(`src="assets/${f}"`, () => `src="data:image/jpeg;base64,${b64('assets/' + f)}"`);
+
+if (/<\/script|<\/style|<script|<!--/i.test(js)) throw new Error('в бандле есть недопустимые для inline-скрипта последовательности');
+
+const out = html
+  // никаких внешних запросов: шрифт встроен
+  .replace(/<link rel="preconnect"[^>]*>\s*/g, () => '')
+  .replace(/<link href="https:\/\/fonts\.googleapis\.com[^>]*>\s*/g, () => '')
+  .replace(/<link rel="stylesheet" href="style\.css">\s*/, () => `<style>\n${fontCss}\n${css}\n</style>\n`)
+  .replace(/<script type="module" src="main\.js"><\/script>/, () => `<script type="module">\n${js}\n</script>`);
+
+if (/https?:\/\/fonts\./.test(out)) throw new Error('осталась внешняя ссылка на шрифты');
+mkdirSync('dist', { recursive: true }); mkdirSync('public', { recursive: true });
+writeFileSync('dist/site.html', out);
+writeFileSync('public/index.html', out);
+console.log('dist/site.html + public/index.html', (out.length / 1024 / 1024).toFixed(2), 'MB');
