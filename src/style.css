@@ -98,10 +98,10 @@ html, body {
 #stage { position: fixed; inset: 0; z-index: 4; }
 .chapter {
   position: absolute; inset: 0; display: grid; grid-template-columns: 1fr 1fr; align-items: center;
-  opacity: 0; pointer-events: none; transition: opacity 1s ease;
-  touch-action: pan-y;
+  opacity: 0; pointer-events: none; transition: opacity 1s ease, visibility 0s linear 1s;
+  touch-action: pan-y; visibility: hidden;                      // неактивные главы не композитятся (на телефоне чёрные «плиты» поверх дыры)
 }
-.chapter.active { opacity: 1; pointer-events: auto; }
+.chapter.active { opacity: 1; pointer-events: auto; visibility: visible; transition: opacity 1s ease, visibility 0s; }
 .chapter[data-side="left"] .panel { grid-column: 1; margin-left: 6vw; justify-self: start; }
 .chapter[data-side="right"] .panel { grid-column: 2; margin-right: 6vw; justify-self: end; }
 .chapter[data-side="center"] { grid-template-columns: 1fr; }

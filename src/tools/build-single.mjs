@@ -38,7 +38,7 @@ writeFileSync('dist/site.html', out);
 writeFileSync('public/index.html', out);
 // модель дыры лежит рядом с index.html отдельным файлом (main.js: BH_MODEL): компьютеру — полная, телефону — сжатая
 mkdirSync('public/models', { recursive: true });
-for (const [src, dst] of [['assets/models/bh/bh_full.glb', 'public/models/bh_full.glb'], ['assets/models/bh/bh_lo.glb', 'public/models/bh_phone.glb']]) {
+for (const [src, dst] of [['assets/models/bh/bh_full.glb', 'public/models/bh_full.glb'], ['assets/models/bh/bh_hi.glb', 'public/models/bh_mid.glb']]) {
   if (existsSync(src)) { copyFileSync(src, dst); console.log('public/' + dst.slice(7), (readFileSync(dst).length / 1024 / 1024).toFixed(2), 'MB'); }
   else console.log('НЕТ ФАЙЛА', src);
 }

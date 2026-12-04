@@ -2,6 +2,7 @@
 // в поле тяготения (уравнение геодезической фотона), диск — тонкий аккреционный с доплер-свечением,
 // звёзды за дырой линзируются. Без единой текстуры и без мешей.
 import * as THREE from './vendor/three.module.js';
+import { DISK_STREAK } from './bhmodel.js';
 
 const VERT = /* glsl */ `
 varying vec2 vUv;
@@ -26,6 +27,9 @@ uniform float uFlare;    // 0..1 — вспышка квазара в финал
 uniform sampler2D uTexDisc; // борозды диска — текстура из модели NestaEric (blackhole.glb, CC-BY)
 uniform float uTexMix;   // 0 — процедурные борозды, 1 — текстура модели
 uniform float uBeam;     // показатель доплер-усиления (асимметрия диска)
+uniform float uSkipNear; // 1 — ближнюю сторону диска рисует меш из GLB-модели (bhmodel.js), здесь только дальняя и дуги
+
+${DISK_STREAK}
 
 const float R_INF = 36.0;        // радиус «сферы влияния»: дальше луч прямой
 const float B_CRIT = 2.5981;     // 3*sqrt(3)/2 — прицельный параметр края тени
@@ -33,22 +37,6 @@ const float B_CRIT = 2.5981;     // 3*sqrt(3)/2 — прицельный пар�
 vec3 gE1, gE2;                   // базис плоскости диска
 
 float hash31(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
-float hash21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-
-// шум с периодом по второй оси (чтобы полосы диска замыкались по кругу)
-float vnoise(vec2 p, float py) {
-  vec2 i = floor(p), f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  float y0 = mod(i.y, py), y1 = mod(i.y + 1.0, py);
-  float a = hash21(vec2(i.x, y0)), b = hash21(vec2(i.x + 1.0, y0));
-  float c = hash21(vec2(i.x, y1)), d = hash21(vec2(i.x + 1.0, y1));
-  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-}
-float fbm(vec2 p, float py) {
-  float v = 0.0, a = 0.5;
-  for (int i = 0; i < 3; i++) { v += a * vnoise(p, py); p = p * 2.0; py *= 2.0; a *= 0.5; }
-  return v;
-}
 
 vec3 starLayer(vec3 d, float scale, float thresh, float gain) {
   vec3 q = d * scale; vec3 id = floor(q); vec3 f = q - id;
@@ -81,36 +69,18 @@ vec3 diskColor(vec3 p, vec3 v, out float alpha) {
   float t = clamp((r - uInner) / (uOuter - uInner), 0.0, 1.0);
   float dens = smoothstep(0.0, 0.04, t) * (1.0 - smoothstep(0.60, 1.0, t));
   float phi = atan(dot(p, gE2), dot(p, gE1));
-  float omega = 0.55 / pow(r, 1.5);                       // кеплеровское вращение: внутри быстрее
-  float a = (phi - uTime * omega) * 0.1591549;      // в оборотах
-  float lr = log(r);
-  float warp = fbm(vec2(lr * 5.0, a * 3.0), 3.0) - 0.5;                      // турбулентность: борозды волнистые
-  float g1 = vnoise(vec2(lr * 34.0 + warp * 0.5, a * 2.0 + warp * 0.12), 2.0);
-  float g2 = vnoise(vec2(lr * 15.0 - warp * 0.35, a * 3.0), 3.0);
-  float g3 = fbm(vec2(lr * 7.0 + warp, a * 4.0), 4.0);
-  float lanes = fbm(vec2(lr * 3.0 + warp * 0.6, a * 2.0), 2.0);             // крупные тёмные «дороги»
-  float streak = 0.42 * g1 + 0.30 * g2 + 0.28 * g3;
-  streak = smoothstep(0.24, 0.76, streak) * (0.45 + 0.55 * lanes);      // резкие тёмные борозды между яркими гребнями
-  // текстура модели: её горизонтальные полосы — это борозды, у нас они идут по радиусу (y → радиус), x → азимут (зеркально, без шва)
-  if (uTexMix > 0.001) {
-    vec4 ts = texture2D(uTexDisc, vec2(abs(fract(a * 2.0) * 2.0 - 1.0), 0.03 + t * 0.46));
-    float st = smoothstep(0.05, 0.42, dot(ts.rgb, vec3(0.3, 0.59, 0.11))) * (0.6 + 0.4 * ts.a);
-    streak = mix(streak, st * (0.55 + 0.45 * lanes) * (0.7 + 0.3 * g1), uTexMix);
-  }
+  float streak = diskStreak(r, t, phi);                   // борозды: процедурные + текстура модели (общий кусок GLSL с мешом диска)
   // доплер: сторона, идущая к наблюдателю, ярче и чуть голубее
   vec3 tang = normalize(cross(uDiskN, p));
   float beta = sqrt(0.5 / max(r, 1.2));
   float cosT = dot(tang, -v);
   float doppler = sqrt(1.0 - beta * beta) / (1.0 - beta * cosT);
-  float beam = pow(doppler, uBeam);
   float gred = sqrt(max(1.0 - 1.0 / r, 0.0));            // гравитационное красное смещение
-  float hot = pow(1.0 - t, 1.6);
-  vec3 col = mix(vec3(0.82, 0.46, 0.17), vec3(1.0, 0.86, 0.55), smoothstep(0.0, 0.55, hot));
-  col = mix(col, vec3(1.0, 0.97, 0.88), smoothstep(0.7, 1.0, hot));
-  col = mix(col, col * vec3(0.85, 0.92, 1.2), clamp((doppler - 1.0) * 1.1 * uBeam, 0.0, 0.5));
   float under = smoothstep(-0.05, 0.2, dot(v, uDiskN));    // луч идёт снизу вверх — видим изнанку диска
-  float body = 0.25 + 2.4 * streak;
-  float lum = uDisk * (0.75 + 1.1 * hot) * body * beam * gred * (1.0 - 0.5 * under);
+  float hot = pow(1.0 - t, 1.6);
+  float body;
+  vec3 col = diskTint(t, doppler, gred, body);
+  float lum = uDisk * body * (0.25 + 2.4 * streak) * pow(doppler, uBeam) * (1.0 - 0.5 * under);
   lum += uDisk * hot * hot * 0.7;                          // белая кромка у края тени
   alpha = clamp(dens * (0.7 + 0.3 * streak) * 1.5 * (1.0 - 0.4 * under), 0.0, 1.0);
   return col * lum;
@@ -141,7 +111,7 @@ void main() {
     float c = dot(p, p) - R_INF * R_INF;
     float disc = b * b - c;
     bool far = disc < 0.0 || -b < 0.0;      // луч не задевает сферу влияния
-    if (!far) p += v * max(-b - sqrt(disc), 0.0);
+    if (!far) p += v * (max(-b - sqrt(disc), 0.0) + hash21(gl_FragCoord.xy) * 0.2);   // субпиксельный разброс старта — «бусины» кольца рассыпаются в зерно
 
     vec3 acc = vec3(0.0);
     float trans = 1.0;
@@ -153,7 +123,7 @@ void main() {
         if (r < 1.0) { captured = true; break; }                 // горизонт событий
         if (r > R_INF && dot(p, v) > 0.0) break;                 // улетел
         // шаг — по длине пути, а не по параметру: у горизонта |v| растёт, и иначе лучи «проскакивают» диск
-        float dt = (0.03 + 0.04 * r) / max(length(v), 1.0);
+        float dt = ((r < 3.5 ? 0.015 : 0.03) + 0.04 * r) / max(length(v), 1.0);   // у фотонной сферы шаг вдвое мельче — без «бусин» на кольце
         // leapfrog: a = -3/2 * h^2 * p / r^5  — точная форма орбиты фотона
         v += -1.5 * h2 * p / (r2 * r2 * r) * (0.5 * dt);
         vec3 pn = p + v * dt;
@@ -164,7 +134,7 @@ void main() {
         if (d0 * d1 < 0.0) {
           vec3 pc = mix(p, pn, d0 / (d0 - d1));
           float rc = length(pc);
-          if (rc > uInner && rc < uOuter) {
+          if (rc > uInner && rc < uOuter && !(uSkipNear > 0.5 && dot(pc, uCamPos) > 0.0)) {   // ближнюю сторону рисует меш модели
             float al; vec3 dc = diskColor(pc, normalize(v), al);
             acc += trans * al * dc;
             trans *= (1.0 - al);
@@ -196,12 +166,12 @@ void main() {
 
 // композитинг: лёгкая резкость (буфер уменьшенный — иначе «мыло») и мягкое свечение вокруг яркого
 const COMP_FRAG = /* glsl */ `
-uniform sampler2D uTex; uniform vec2 uTexel; uniform float uBloom; varying vec2 vUv;
+uniform sampler2D uTex; uniform vec2 uTexel; uniform float uBloom; uniform float uSharp; varying vec2 vUv;
 vec3 s(vec2 o) { return texture2D(uTex, vUv + o * uTexel).rgb; }
 void main() {
   vec3 c = s(vec2(0.0));
   vec3 b = s(vec2(1.0, 0.0)) + s(vec2(-1.0, 0.0)) + s(vec2(0.0, 1.0)) + s(vec2(0.0, -1.0));
-  c += (c - b * 0.25) * 0.9;
+  c += (c - b * 0.25) * uSharp;
   vec3 g = s(vec2(6.0, 0.0)) + s(vec2(-6.0, 0.0)) + s(vec2(0.0, 6.0)) + s(vec2(0.0, -6.0))
          + s(vec2(4.0, 4.0)) + s(vec2(-4.0, -4.0)) + s(vec2(4.0, -4.0)) + s(vec2(-4.0, 4.0));
   g *= 0.125;
@@ -218,8 +188,8 @@ export function createBlackHole(renderer, scene, opts) {
     uTanFov: { value: Math.tan(THREE.MathUtils.degToRad(55 / 2)) },
     uTime: { value: 0 },
     uDiskN: { value: opts.diskNormal.clone().normalize() },
-    uInner: { value: 2.1 },    // диск заходит за край тени (2.6) — как у Гаргантюа: быстро вращающаяся дыра, диск доходит до горизонта — как у Гаргантюа (быстро вращающаяся дыра, ISCO у горизонта)
-    uOuter: { value: 8.5 },
+    uInner: { value: opts.inner ?? 2.1 },    // диск заходит за край тени (2.6) — как у Гаргантюа: быстро вращающаяся дыра, диск доходит до горизонта — как у Гаргантюа (быстро вращающаяся дыра, ISCO у горизонта)
+    uOuter: { value: opts.outer ?? 9.4 },
     uDisk: { value: 1 },
     uHole: { value: 0 },
     uSteps: { value: opts.steps ?? 420 },
@@ -227,6 +197,7 @@ export function createBlackHole(renderer, scene, opts) {
     uTexDisc: { value: null },
     uTexMix: { value: 0 },
     uBeam: { value: opts.beam ?? 1.6 },
+    uSkipNear: { value: 0 },
   };
   const mat = new THREE.ShaderMaterial({ uniforms, vertexShader: VERT, fragmentShader: FRAG, depthTest: false, depthWrite: false });
   const bhScene = new THREE.Scene();
@@ -242,7 +213,7 @@ export function createBlackHole(renderer, scene, opts) {
   // композитинг: дыра рисуется в уменьшенный буфер, отсюда — на весь экран первым слоем
   const comp = new THREE.Mesh(
     new THREE.PlaneGeometry(2, 2),
-    new THREE.ShaderMaterial({ uniforms: { uTex: { value: null }, uTexel: { value: new THREE.Vector2(0.5, 0.5) }, uBloom: { value: 0.5 } }, vertexShader: VERT, fragmentShader: COMP_FRAG, depthTest: false, depthWrite: false }),
+    new THREE.ShaderMaterial({ uniforms: { uTex: { value: null }, uTexel: { value: new THREE.Vector2(0.5, 0.5) }, uBloom: { value: 0.5 }, uSharp: { value: opts.sharp ?? 0.9 } }, vertexShader: VERT, fragmentShader: COMP_FRAG, depthTest: false, depthWrite: false }),
   );
   comp.frustumCulled = false;
   comp.name = 'bh-sky';
@@ -317,6 +288,8 @@ export function createBlackHole(renderer, scene, opts) {
     get quality() { return quality; },
     // текстура борозд из GLB-модели (THREE.Texture); addExtra — объект в буфер неба (планета), setDiscLight — её подсветка диском
     setTexture: (tex) => { if (tex) uniforms.uTexDisc.value = tex; },
+    setSkipNear: (v) => { uniforms.uSkipNear.value = v; },
+    setSharp: (v) => { comp.material.uniforms.uSharp.value = v; },
     get textured() { return !!uniforms.uTexDisc.value; },
     addExtra: (obj) => { extraScene.add(obj); extras.push(obj); },
     setDiscLight: (v) => { discLight.intensity = v; },

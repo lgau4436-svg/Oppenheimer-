@@ -4,7 +4,7 @@
 // Большие файлы (17 МБ) — только если изменились: сравниваем git-blob sha с текущим деревом.
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-const FILES = [['public/index.html', 'index.html'], ['public/models/bh_full.glb', 'models/bh_full.glb'], ['public/models/bh_phone.glb', 'models/bh_phone.glb']];
+const FILES = [['public/index.html', 'index.html'], ['public/models/bh_full.glb', 'models/bh_full.glb'], ['public/models/bh_mid.glb', 'models/bh_mid.glb']];
 const blobSha = (buf) => { const h = createHash('sha1'); h.update(`blob ${buf.length}\0`); h.update(buf); return h.digest('hex'); };
 
 const REPO = process.env.REPO || 'oppenheimer-sky';

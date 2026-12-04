@@ -2,8 +2,7 @@ import * as THREE from './vendor/three.module.js';
 import { chapters, sourcesNote } from './content.js';
 import { Soundscape } from './audio.js';
 import { createBlackHole } from './blackhole.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { loadBHModel as loadBHModelFile } from './bhmodel.js';
 import { createHearingIntro } from './hearing/intro.js';
 
 const $ = (s) => document.querySelector(s);
@@ -15,10 +14,9 @@ const audio = new Soundscape();
 
 /* ───────────────────────── renderer / scene ───────────────────────── */
 const canvas = $('#sky');
-// телефон: без MSAA и с dpr ≤ 1.5 — главный рендер (весь экран, dpr 2 с MSAA) грел телефон в главах с дырой;
-// сама дыра рисуется в свой уменьшенный буфер (blackhole.js), там сглаживание не нужно
+// телефон: dpr ≤ 1.5 — главный рендер в полный экран грел телефон в главах с дырой (сама дыра-трассировка — в своём уменьшенном буферe)
 const coarse0 = matchMedia('(pointer: coarse)').matches || innerWidth < 900;
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: !coarse0, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, coarse0 ? 1.5 : 2));
 renderer.setSize(innerWidth, innerHeight, false);
 
@@ -57,54 +55,39 @@ const phone = coarse || isNarrow();
 const bh = createBlackHole(renderer, scene, {
   pos: BH_POS, rs: BH_RS,
   diskNormal: new THREE.Vector3(0, 1, 0.22),
-  quality: phone ? 0.6 : 0.8,
+  quality: phone ? 0.65 : 0.9,
   maxQuality: phone ? 0.85 : 1.0,
+  sharp: phone ? 0.15 : 0.8,      // на телефоне буфер уменьшенный — резкость только усиливает «пиксели»
   steps: phone ? 300 : 480,
 });
 bh.setFov(camera.fov);
 let holeOn = 0, holeTarget = 0, holeDisk = 1, sunLevel = 1, lastHoleSync = 0;
 
 /* ───────────────────────── модель дыры (blackhole.glb, NestaEric, CC-BY 4.0) ─────────────────────────
-   Геометрия диска и теней считается трассировкой (blackhole.js) — так дуги загибаются над тенью при любом ракурсе.
-   Из самой модели берём то, чего нет в расчёте: текстуру борозд диска (ring_diffuse) и планету у его края.
-   Компьютеру — полная версия (без потерь: оригинальные PNG-текстуры, вся геометрия, 31 → 17 МБ упаковкой),
-   телефону — лёгкая (2 МБ): текстуры в ней те же 1024², а геометрия диска всё равно не рисуется — только грузится быстрее. */
-const BH_MODEL = phone ? 'models/bh_phone.glb' : 'models/bh_full.glb';
-const bhModel = { state: 'idle', url: BH_MODEL, file: null };
+   Геометрия модели рисуется настоящая (bhmodel.js): её кольцо диска, внутреннее светящееся кольцо, чёрная подложка и сфера —
+   в полном разрешении, ближняя половина диска. Дуги над/под тенью, которые в модели не гнутся, досчитывает трассировка (blackhole.js).
+   Компьютеру — полная версия (без потерь: оригинальные PNG-текстуры, вся геометрия; 31 → 17 МБ только упаковкой), телефону — 5.2 МБ. */
+const BH_MODEL = phone ? 'models/bh_mid.glb' : 'models/bh_full.glb';
+const bhModel = { state: 'idle', url: BH_MODEL, api: null };
+const DN0 = new THREE.Vector3(0, 1, 0.22).normalize();
 function loadBHModel() {
   if (bhModel.state !== 'idle') return;
   bhModel.state = 'loading';
-  new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load(BH_MODEL + '?v=35', (gl) => {
-    try {
-      const root = gl.scene; root.updateMatrixWorld(true);
-      let discTex = null, planetGeo = null, planetMat = null;
-      root.traverse((o) => {
-        if (!o.isMesh) return;
-        const m = o.material, n = (m && m.name) || '';
-        if (!discTex && /^ring2/.test(n) && m.map && m.map.image) { discTex = m.map; discTex.wrapS = discTex.wrapT = THREE.RepeatWrapping; }
-        if (/planet/i.test(n) && m.map) {
-          const g = o.geometry.clone(); g.applyMatrix4(o.matrixWorld); g.computeBoundingBox();
-          const c = g.boundingBox.getCenter(new THREE.Vector3()), sz = g.boundingBox.getSize(new THREE.Vector3());
-          g.translate(-c.x, -c.y, -c.z); g.scale(2 / Math.max(sz.x, sz.y, sz.z), 2 / Math.max(sz.x, sz.y, sz.z), 2 / Math.max(sz.x, sz.y, sz.z));
-          planetGeo = g; planetMat = m.map;
-        }
-      });
-      // всё остальное из файла не нужно — освобождаем
-      root.traverse((o) => { if (!o.isMesh) return; o.geometry.dispose(); const ms = Array.isArray(o.material) ? o.material : [o.material]; for (const m of ms) { for (const k of ['map', 'emissiveMap', 'alphaMap', 'normalMap', 'roughnessMap']) if (m[k] && m[k] !== discTex && m[k] !== planetMat) m[k].dispose(); m.dispose(); } });
-      if (discTex) { bh.setTexture(discTex); console.log('модель дыры: текстура диска', discTex.image.width + 'x' + discTex.image.height); }
-      if (planetGeo) {
-        const DNv = new THREE.Vector3(0, 1, 0.22).normalize();
-        const side = new THREE.Vector3(1, 0, 0); side.addScaledVector(DNv, -side.dot(DNv)).normalize();   // у правого края диска: видна в большинстве глав
-        const pl = new THREE.Mesh(planetGeo, new THREE.MeshStandardMaterial({ map: planetMat, roughness: 0.95, metalness: 0, emissive: 0x2a1810, emissiveIntensity: 0.8 }));
-        pl.scale.setScalar(0.3 * BH_RS);
-        pl.position.copy(BH_POS).addScaledVector(side, 6.8 * BH_RS).addScaledVector(DNv, 1.0 * BH_RS);
-        pl.rotation.z = 0.4;
-        bh.addExtra(pl); bh.setDiscLight(5.5);
-        window.__bhPlanet = pl;
+  loadBHModelFile(BH_MODEL + '?v=36', { pos: BH_POS, rs: BH_RS, diskNormal: DN0, rIn: 2.1, rOut: 9.4, beam: 1.6 })
+    .then((api) => {
+      scene.add(api.group);
+      if (api.texture) { bh.setTexture(api.texture); console.log('модель дыры: текстура диска', api.texture.image.width + 'x' + api.texture.image.height); }
+      bh.setSkipNear(0);                                              // диск целиком считает трассировка (линзирование), меш добавляет текстуру/объём поверх
+      if (api.planet) {
+        api.planet.scale.setScalar(0.3 * BH_RS);
+        const side = new THREE.Vector3(1, 0, 0); side.addScaledVector(DN0, -side.dot(DN0)).normalize();
+        api.planet.position.copy(BH_POS).addScaledVector(side, 6.8 * BH_RS).addScaledVector(DN0, 1.0 * BH_RS);
+        api.planet.rotation.z = 0.4; api.planet.renderOrder = -890;
+        scene.add(api.planet); window.__bhPlanet = api.planet;
       }
-      bhModel.state = 'ready'; bhModel.file = BH_MODEL;
-    } catch (e) { console.error('модель дыры: не разобралась', e); bhModel.state = 'error'; }
-  }, undefined, (e) => { console.error('модель дыры не загрузилась — диск с процедурными бороздами', e && e.message || e); bhModel.state = 'error'; });
+      bhModel.api = api; bhModel.state = 'ready';
+    })
+    .catch((e) => { console.error('модель дыры не загрузилась — диск целиком считает трассировка', e && e.message || e); bhModel.state = 'error'; });
 }
 setTimeout(loadBHModel, 3000);   // после сбора 3D-комнаты; дыра понадобится через ~25 с
 
@@ -328,13 +311,26 @@ let mx = 0, my = 0, smx = 0, smy = 0;
 // Куда смотрит камера в каждой главе.
 // Дыра — всегда на свободной от текста стороне. Нормаль диска и «высота над плоскостью» — для ракурсов у дыры.
 const DN = new THREE.Vector3(0, 1, 0.22).normalize();
+const CAMR = { R: 330, off: 55 };   // расстояние/высота камеры у дыры в главах (отладка: __sky.camR)
+// поза дыры в каждой главе после вспышки: R — дистанция (Rs), off — высота над диском (Rs), roll — крен (рад), side — сдвиг дыры вправо (доля).
+// Каждая глава — свой ракурс: сверху/сбоку/издалека, крен в обе стороны — дыра «меняет позу» между главами (просьба пользователя).
+const POSE = {
+  6:  { R: 300, off: 110, roll: 0.80, side: 1.0 },   // «Благодарность» — сверху, диск почти лицом, сильный крен
+  7:  { R: 330, off:  55, roll: 0.42, side: 1.0 },   // кровь — классический «Интерстеллар», боком
+  8:  { R: 420, off:  22, roll: 0.10, side: 0.6 },   // Ливерпуль — далеко, почти в плоскости, диск тонкий
+  9:  { R: 290, off: 140, roll: -0.35, side: 1.0 },  // грех — сверху вниз, крен в другую сторону
+  10: { R: 360, off:  70, roll: 0.60, side: 0.8 },   // зло
+  11: { R: 320, off:  35, roll: -0.15, side: 1.0 },  // слушание — низко, диск режет кадр
+  12: { R: 440, off:  90, roll: 0.30, side: 0.5 },   // Ферми — далеко, маленькая, одинокая
+  13: { R: 300, off:  60, roll: 0.50, side: 0.7 },   // молчание — снова близко
+};
 const planeY = (az, R, off) => BH_POS.y + (off - DN.z * R * Math.cos(az)) / DN.y;   // y камеры, дающий отступ off от плоскости диска
 const HOLE_R = 460;                                                                   // 16 радиусов Шварцшильда
 // камера у дыры: стоим почти в плоскости диска (off — высота над ней), смотрим мимо центра — дыра не по центру кадра
-function holeCam(a, R, off, holeSide, narrow) {
+function holeCam(a, R, off, holeSide, narrow, sideK = 1) {
   const pos = new THREE.Vector3(BH_POS.x + Math.sin(a) * R, planeY(a, R, off), BH_POS.z + Math.cos(a) * R);
   const right = new THREE.Vector3(Math.cos(a), 0, -Math.sin(a));
-  const look = BH_POS.clone().addScaledVector(right, narrow ? 0 : -holeSide * 130).add(new THREE.Vector3(0, narrow ? -175 : -30, 0));
+  const look = BH_POS.clone().addScaledVector(right, (narrow ? -40 : -holeSide * 110) * sideK).add(new THREE.Vector3(0, narrow ? -120 : -30, 0));
   const fwd = BH_POS.clone().sub(pos).normalize();
   const cpos = pos.clone().addScaledVector(fwd, 60).addScaledVector(right, narrow ? 0 : holeSide * 18).add(new THREE.Vector3(0, 3, 0));
   return { pos, look, cpos };
@@ -345,15 +341,15 @@ function chapterTargets(i) {
   if (ch.kind === 'flash') return { pos: new THREE.Vector3(0, 0, z + 30), look: new THREE.Vector3(0, BH_POS.y - (narrow ? 220 : 150), BH_POS.z) };
   if (ch.kind === 'epilogue') {
     // рядом с дырой, почти в плоскости диска — диск нависает; дыра чуть выше центра, под ним текст
-    const D = narrow ? 420 : 360, az = 0.75;
-    return { pos: new THREE.Vector3(BH_POS.x + Math.sin(az) * D, planeY(az, D, narrow ? 10 : 14), BH_POS.z + Math.cos(az) * D), look: new THREE.Vector3(BH_POS.x + 12, BH_POS.y - (narrow ? 50 : 60), BH_POS.z), D, az };
+    const D = 330, az = 0.75;
+    return { pos: new THREE.Vector3(BH_POS.x + Math.sin(az) * D, planeY(az, D, 14), BH_POS.z + Math.cos(az) * D), look: new THREE.Vector3(BH_POS.x + 12, BH_POS.y - (narrow ? 40 : 60), BH_POS.z), D, az };
   }
   if (i > FLASH_I) {
     // после вспышки каждая глава смотрит на дыру со своего бока, вблизи — и летит вдоль неё (см. loop)
+    const P = POSE[i] || { R: CAMR.R, off: CAMR.off, roll: 0.42, side: 1 };
     const az = -0.6 + (i - FLASH_I - 1) * 0.35;
-    const R = narrow ? 600 : 420, off = narrow ? 60 : 42;
-    const holeSide = ch.side === 'left' ? 1 : -1;                 // текст слева → дыра справа
-    return { ...holeCam(az, R, off, holeSide, narrow), az, R, off, holeSide };
+    const holeSide = 1;                                             // дыра справа, текст — слева (просьба пользователя)
+    return { ...holeCam(az, P.R, P.off, holeSide, narrow, P.side), az, R: P.R, off: P.off, holeSide, roll: P.roll, side: P.side };
   }
   const g = constGroups[i].group.position;
   if (narrow) return { pos: new THREE.Vector3(0, -2, z + 55), look: new THREE.Vector3(g.x * 0.5, g.y - 18, g.z) };
@@ -362,10 +358,10 @@ function chapterTargets(i) {
 
 /* ───────────────────────── интерфейс ───────────────────────── */
 const stage = $('#stage');
-const arts = chapters.map((ch) => {
+const arts = chapters.map((ch, i) => {
   const a = document.createElement('article');
   a.className = 'chapter';
-  a.dataset.side = ch.side;
+  a.dataset.side = (ch.kind === 'normal' && i > chapters.findIndex((c) => c.kind === 'flash')) ? 'left' : ch.side;   // у дыры текст всегда слева, дыра справа
   a.dataset.kind = ch.kind;
   const constName = ch.constellation ? CONST[ch.constellation].name : (ch.kind === 'flash' ? 'Солнце' : '');
   a.innerHTML = `
@@ -546,7 +542,7 @@ function enterChapter(i) {
   const t = chapterTargets(i);
   tPos.copy(t.pos); tLook.copy(t.look); bPos.copy(t.pos); bLook.copy(t.look);
   finD = t.D || 330; finDist = finD; finT = 0; finAz = t.az ?? 0.75;
-  orbit = (t.az != null && ch.kind === 'normal') ? { az: t.az, R: t.R, off: t.off, holeSide: t.holeSide } : null; orbitT = 0;
+  orbit = (t.az != null && ch.kind === 'normal') ? { az: t.az, R: t.R, off: t.off, holeSide: t.holeSide, roll: t.roll ?? 0.42, sideK: t.side ?? 1 } : null; orbitT = 0;
   if (t.cpos) { const g = constGroups[i].group; g.position.copy(t.cpos); g.lookAt(t.pos); }
   for (const k in constGroups) {
     const g = constGroups[k];
@@ -622,14 +618,15 @@ function loop(now) {
     orbitT += dt;
     const narrow = innerWidth < 900;
     const a = orbit.az + orbitT * 0.07;
-    const c = holeCam(a, orbit.R, orbit.off + Math.sin(orbitT * 0.12) * 8, orbit.holeSide, narrow);
+    const c = holeCam(a, orbit.R, orbit.off + Math.sin(orbitT * 0.12) * 8, orbit.holeSide, narrow, orbit.sideK);
     tPos.copy(c.pos); tLook.copy(c.look);
     tPos.x += Math.sin(tAcc * 0.05) * 2.0; tPos.y += Math.sin(tAcc * 0.037) * 1.2;
     const g = constGroups[current]; if (g) { g.group.position.copy(c.cpos); g.group.lookAt(c.pos); }
   } else if (chapters[current] && chapters[current].kind === 'normal') {
     tPos.x += Math.sin(tAcc * 0.05) * 2.0; tPos.y += Math.sin(tAcc * 0.037) * 1.2;   // небо живое, не плакат
   }
-  roll += ((fin ? (innerWidth < 900 ? -0.06 : -0.09) : 0) - roll) * (1 - Math.exp(-dt * 0.8));
+  const rollT = fin ? (innerWidth < 900 ? -0.06 : -0.09) : (orbit ? orbit.roll : 0);   // у дыры — крен из позы главы (диск «боком», как в фильме)
+  roll += (rollT - roll) * (1 - Math.exp(-dt * 0.8));
 
   const k = 1 - Math.exp(-dt * 2.2);
   camPos.lerp(tPos, k); camLook.lerp(tLook, k);
@@ -693,6 +690,15 @@ function loop(now) {
   }
 
   try { bh.render(camera, tAcc); } catch (e) { bh.disable(); console.error(e); }
+  if (bhModel.api) bhModel.api.update(camera, tAcc, { disk: holeDisk, hole: holeOn, flare: bh.uniforms.uFlare.value });
+  // Сатурн для масштаба: маленькая планета с кольцами у самого диска — по ней видно, насколько дыра огромна (просьба пользователя)
+  const nearHole = current > FLASH_I && chapters[current] && chapters[current].kind !== 'flash';
+  ringed.visible = nearHole && holeOn > 0.5;
+  if (ringed.visible) {
+    const azC = Math.atan2(camPos.x - BH_POS.x, camPos.z - BH_POS.z), azS = azC + 0.62, RS = 7.4 * BH_RS;
+    ringed.position.set(BH_POS.x + Math.sin(azS) * RS, planeY(azS, RS, 0.55 * BH_RS), BH_POS.z + Math.cos(azS) * RS);
+    ringed.scale.setScalar(0.32); ringed.rotation.z = 0.35;
+  }
   renderer.render(scene, camera);
   if (!bhChecked) { bhChecked = true; if ((renderer.info.programs || []).some((p) => p.diagnostics && p.diagnostics.runnable === false)) { console.error('шейдер дыры не собрался — отключаю'); bh.disable(); setSkyObject(current >= FLASH_I); } }
   bh.adapt(dt);
@@ -817,7 +823,7 @@ function openPupil(el, cx, cy, ms) {
   step();
 }
 function eyeView() {
-  const hv = holeCam(0.9, innerWidth < 900 ? 560 : 400, 55, 1, false); hv.look.copy(BH_POS);
+  const hv = holeCam(0.9, 330, 55, 1, false); hv.look.copy(BH_POS);
   camPos.copy(hv.pos); camLook.copy(hv.look); tPos.copy(hv.pos); tLook.copy(hv.look); bPos.copy(hv.pos); bLook.copy(hv.look);
   camera.position.copy(hv.pos); camera.lookAt(hv.look);
   holeDisk = 1; sunDim = false; sunLevel = 0;
@@ -948,6 +954,6 @@ window.__sky = {
   snap: () => { camPos.copy(tPos); camLook.copy(tLook); },
   setHole: (v) => { holeOn = holeTarget = v; sunLevel = 1 - v; },
   setDisk: (v) => { holeDisk = v; sunDim = false; },
-  bhModel, loadBHModel,
+  bhModel, loadBHModel, camR: CAMR, ringed,
   eyeView, coverOrigin, openPupil,
 };
