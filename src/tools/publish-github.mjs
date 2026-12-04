@@ -4,7 +4,8 @@
 // Большие файлы (17 МБ) — только если изменились: сравниваем git-blob sha с текущим деревом.
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-const FILES = [['public/index.html', 'index.html'], ['public/models/bh_full.glb', 'models/bh_full.glb'], ['public/models/bh_mid.glb', 'models/bh_mid.glb']];
+const FILES = [['public/index.html', 'index.html'], ['public/models/bh_full.glb', 'models/bh_full.glb'], ['public/models/bh_mid.glb', 'models/bh_mid.glb'],
+  ['public/audio/hole_nasa.mp3', 'audio/hole_nasa.mp3'], ['public/audio/hole_turn.mp3', 'audio/hole_turn.mp3'], ['public/audio/hole_rumble.mp3', 'audio/hole_rumble.mp3'], ['public/audio/hole_shudder.mp3', 'audio/hole_shudder.mp3']];
 const blobSha = (buf) => { const h = createHash('sha1'); h.update(`blob ${buf.length}\0`); h.update(buf); return h.digest('hex'); };
 
 const REPO = process.env.REPO || 'oppenheimer-sky';
@@ -46,6 +47,8 @@ const rootTree = await api(`/repos/${owner}/${REPO}/git/trees/${commit.tree.sha}
 const modelsTree = rootTree.tree.find((e) => e.path === 'models');
 const existing = { 'index.html': rootTree.tree.find((e) => e.path === 'index.html')?.sha };
 if (modelsTree) for (const e of (await api(`/repos/${owner}/${REPO}/git/trees/${modelsTree.sha}`)).tree) existing['models/' + e.path] = e.sha;
+const audioTree = rootTree.tree.find((e) => e.path === 'audio');
+if (audioTree) for (const e of (await api(`/repos/${owner}/${REPO}/git/trees/${audioTree.sha}`)).tree) existing['audio/' + e.path] = e.sha;
 
 const entries = [];
 for (const [src, dst] of FILES) {
@@ -58,7 +61,7 @@ for (const [src, dst] of FILES) {
   entries.push({ path: dst, mode: '100644', type: 'blob', sha: blob.sha });
 }
 
-const msg = 'site v4.0 major update ' + new Date().toISOString();
+const msg = 'site v4.1 black hole ambient (NASA) ' + new Date().toISOString();
 const tree = await api(`/repos/${owner}/${REPO}/git/trees`, 'POST', { base_tree: commit.tree.sha, tree: entries });
 const nc = await api(`/repos/${owner}/${REPO}/git/commits`, 'POST', { message: msg, tree: tree.sha, parents: [commit.sha] });
 await api(`/repos/${owner}/${REPO}/git/refs/heads/main`, 'PATCH', { sha: nc.sha, force: false });

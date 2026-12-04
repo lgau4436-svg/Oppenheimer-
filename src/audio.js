@@ -23,20 +23,36 @@ const MOODS = {
   collapse:  { chord: 'gm',  str: 0.55, ost: 0.2,  lead: 0.75, bpm: 60, up: false }, // 1939 — сжатие
   sweet:     { chord: 'gm',  str: 0.6,  ost: 0.35, lead: 0.8, bpm: 58, up: false },  // 1943 — напряжение собирается
   trinity:   { chord: 'a',   str: 0.8,  ost: 0.8,  lead: 0.6, bpm: 66, up: false },  // Тринити
-  flash:     { chord: 'd2',  str: 0.3,  ost: 0,    lead: 0,   bpm: 84, up: false },  // вспышка
-  myers:     { chord: 'gm',  str: 0.4,  ost: 0,    lead: 0.3, bpm: 56, up: false },  // после вспышки — гул, музыка едва
-  blood:     { chord: 'gm',  str: 0.4,  ost: 0,    lead: 0.3, bpm: 56, up: false },
-  liverpool: { chord: 'bb',  str: 0.5,  ost: 0,    lead: 0.4, bpm: 60, up: false },  // топот
-  sin:       { chord: 'dm',  str: 0.6,  ost: 0.45, lead: 0.7, bpm: 60, up: false },  // грех
-  evil:      { chord: 'a',   str: 0.7,  ost: 0.7,  lead: 0.8, bpm: 64, up: false },  // зло
-  hearing:   { chord: 'dis', str: 0.9,  ost: 1.0,  lead: 0.9, bpm: 72, up: false },  // слушание — пик
-  fermi:     { chord: 'f',   str: 0.55, ost: 0,    lead: 0.6, bpm: 58, up: true  },  // Ферми — облегчение
+  // v4.1: со «Вспышки» (дыра на экране) партия молчит — музыку заменяет эмбиент дыры (AMBIENT); остаются гул дыры, гейгер, сердце, звон
+  flash:     { chord: 'd2',  str: 0, ost: 0, lead: 0, bpm: 84, up: false },  // вспышка
+  myers:     { chord: 'gm',  str: 0, ost: 0, lead: 0, bpm: 56, up: false },
+  blood:     { chord: 'gm',  str: 0, ost: 0, lead: 0, bpm: 56, up: false },
+  liverpool: { chord: 'bb',  str: 0, ost: 0, lead: 0, bpm: 60, up: false },  // топот
+  sin:       { chord: 'dm',  str: 0, ost: 0, lead: 0, bpm: 60, up: false },  // грех
+  evil:      { chord: 'a',   str: 0, ost: 0, lead: 0, bpm: 64, up: false },  // зло
+  hearing:   { chord: 'dis', str: 0, ost: 0, lead: 0, bpm: 72, up: false },  // слушание
+  fermi:     { chord: 'f',   str: 0, ost: 0, lead: 0, bpm: 58, up: true  },  // Ферми
   silence:   { chord: 'dm',  str: 0,    ost: 0,    lead: 0,   bpm: 56, up: false },  // тишина — музыка обрывывается
 };
 // тема (полутоны от ре4): прыжок на сексту и долгий спуск — усталость; B — развитие; C — финал, вверх и вниз
 const THEME_A = { n: [0, 8, 7, 3, 2, 0], d: [1.0, 0.7, 0.7, 0.9, 0.9, 2.2] };
 const THEME_B = { n: [0, 8, 10, 12, 10, 7, 3, 2, 0], d: [0.6, 0.6, 0.6, 1.2, 0.6, 0.6, 0.9, 0.9, 2.6] };
 const THEME_C = { n: [0, 3, 7, 12, 14, 12, 7, 3, 0], d: [0.6, 0.6, 0.9, 1.4, 0.9, 0.6, 0.9, 0.9, 3.0] };
+
+/* ───────── эмбиент дыры (v4.1): настоящие записи/сонификации из папки пользователя ─────────
+   Файлы лежат рядом с сайтом (assets/audio → public/audio), декодируются после «войти».
+   a..b — рабочая область файла (без затухания в хвосте), xf — перекрытие на стыке двух проходов, с,
+   gain — уровень слоя, delay — вход после включения, с (слои набираются один за другим), lfo — медленное «дыхание», Гц.
+   base    — сонификация NASA/Chandra: чёрная дыра в центре скопления Персей (тон B на 57 октав ниже среднего до) — «дыра висит»
+   rumble  — низкий рокот
+   turn    — «дыра крутится»: ровный гул с движением
+   shudder — «дыра содрогается»: редкие проходы с шипением (не зациклен — окна по 18–26 с) */
+const AMBIENT = {
+  base:    { url: 'audio/hole_nasa.mp3',    a: 0,   b: 30.0, xf: 2.0, gain: 0.75, delay: 0,  lfo: 0 },
+  rumble:  { url: 'audio/hole_rumble.mp3',  a: 0,   b: 29.0, xf: 2.0, gain: 0.40, delay: 12, lfo: 0.03 },
+  turn:    { url: 'audio/hole_turn.mp3',    a: 0,   b: 59.5, xf: 2.5, gain: 0.32, delay: 25, lfo: 0.05 },
+  shudder: { url: 'audio/hole_shudder.mp3', a: 1.4, b: 90.0, gain: 0.32 },
+};
 
 export class Soundscape {
   constructor() {
@@ -65,6 +81,7 @@ export class Soundscape {
     this.fieldWind = null;
     this.started = false;          // контекст создан (прошли «войти»)
     this.notRunningSince = 0;     // с какого момента контекст не играет (iOS-прерывание) — для подсказки на экране
+    this.amb = null; this.ambOn = false;   // эмбиент дыры: шина/слои и факт «должен звучать»
   }
 
   get running() { return !!this.ctx && this.ctx.state === 'running'; }
@@ -100,6 +117,7 @@ export class Soundscape {
     this._applyMaster(1.8);
     this._geigerLoop();
     this._heartLoop();
+    this._later(() => this.loadAmbient(), 12000);   // не спорим по сети с моделью людей и комнаты (они нужны сразу); дыра — через минуты
     if (this.moodId) { const id = this.moodId; this.moodId = null; this.setMood(id); }
     if (this.holeLevel > 0) this.setHole(this.holeLevel);
     if (ctx.state !== 'running') { try { await ctx.resume(); } catch (e) {} }
@@ -188,6 +206,88 @@ export class Soundscape {
     const l4g = ctx.createGain(); l4g.gain.value = 260;
     l4.connect(l4g); l4g.connect(bp2.frequency); l4.start();
     this.fieldWind = g2;
+  }
+
+  /* ───────── эмбиент дыры: загрузка, бесшовные петли, слои ───────── */
+  loadAmbient() {
+    const ctx = this.ctx; if (!ctx || this.amb) return;
+    const bus = ctx.createGain(); bus.gain.value = 0;
+    const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -8; lim.knee.value = 6; lim.ratio.value = 12; lim.attack.value = 0.003; lim.release.value = 0.25;   // предел: слои + гул не должны клиппить
+    bus.connect(lim); lim.connect(this.master);
+    const sendG = ctx.createGain(); sendG.gain.value = 0.4; lim.connect(sendG); sendG.connect(this.send);   // «кинозал» — пространство
+    this.amb = { bus, layers: {}, shudT: 0, shudN: 0, timers: [] };
+    for (const k in AMBIENT) {
+      const L = AMBIENT[k];
+      fetch(L.url + '?v=41').then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
+        .then((b) => new Promise((res, rej) => ctx.decodeAudioData(b, res, rej)))
+        .then((buf) => { const lay = { ...L, buf, loop: null }; if (k !== 'shudder') lay.loop = this._mkLoop(lay, bus); this.amb.layers[k] = lay; if (this.ambOn) this._ambStart(k); })
+        .catch((e) => console.warn('эмбиент дыры не загрузился:', L.url, (e && e.message) || e));
+    }
+  }
+  // бесшовная петля участка [a, b): два чередующихся источника, стык перекрыт xf-секундным окном (без щелчка при любом декодере)
+  _mkLoop(L, dest) {
+    const ctx = this.ctx, g = ctx.createGain(); g.gain.value = L.gain; g.connect(dest);
+    if (L.lfo) { const o = ctx.createOscillator(); o.frequency.value = L.lfo; const og = ctx.createGain(); og.gain.value = L.gain * 0.4; o.connect(og); og.connect(g.gain); o.start(); }
+    const len = L.b - L.a, st = { on: false, next: 0, timer: 0, live: new Set() };
+    const schedule = () => {
+      if (!st.on) return;
+      const now = ctx.currentTime;
+      while (st.next < now + 1.5) {
+        const t0 = Math.max(st.next, now + 0.05);
+        const s = ctx.createBufferSource(); s.buffer = L.buf;
+        const e = ctx.createGain();
+        e.gain.setValueAtTime(0, t0); e.gain.linearRampToValueAtTime(1, t0 + L.xf);
+        e.gain.setValueAtTime(1, t0 + len - L.xf); e.gain.linearRampToValueAtTime(0, t0 + len);
+        s.connect(e); e.connect(g); s.start(t0, L.a, len); st.live.add(s);
+        s.onended = () => { st.live.delete(s); try { e.disconnect(); } catch (err) {} };
+        st.next = t0 + len - L.xf;
+      }
+      st.timer = setTimeout(schedule, 400);
+    };
+    return {
+      start() { if (st.on) return; st.on = true; st.next = ctx.currentTime + 0.02; schedule(); },
+      stop() { st.on = false; clearTimeout(st.timer); const t = ctx.currentTime + 0.15; for (const s of st.live) { try { s.stop(t); } catch (err) {} } st.live.clear(); },
+    };
+  }
+  // включить/выключить эмбиент (tc — постоянная шины, с). Дыра на экране → вкл; до «Вспышки» и в финале → выкл.
+  ambient(on, tc = 1.2) {
+    this.ambOn = !!on;
+    if (!this.ctx) return;
+    if (!this.amb) this.loadAmbient();
+    if (!this.amb) return;
+    const A = this.amb, t = this.ctx.currentTime, g = A.bus.gain;
+    g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.setTargetAtTime(on ? 1 : 0, t, tc);
+    for (const id of A.timers) clearTimeout(id); A.timers = [];
+    if (on) { for (const k in A.layers) this._ambStart(k); }
+    else A.timers.push(setTimeout(() => { if (!this.ambOn) for (const k in A.layers) this._ambStop(k); }, tc * 5000));   // источники глушим, когда шина уже ушла в ноль
+  }
+  _ambStart(k) {
+    const A = this.amb, L = A.layers[k]; if (!L) return;
+    if (k === 'shudder') { if (!A.shudT) this._shudLoop(9000); return; }
+    const d = (L.delay || 0) * 1000;
+    if (!d) { L.loop.start(); return; }
+    const id = setTimeout(() => { A.timers = A.timers.filter((x) => x !== id); if (this.ambOn) L.loop.start(); }, d);
+    A.timers.push(id);
+  }
+  _ambStop(k) {
+    const A = this.amb, L = A.layers[k]; if (!L) return;
+    if (k === 'shudder') { if (A.shudT) { clearTimeout(A.shudT); A.shudT = 0; } return; }
+    L.loop.stop();
+  }
+  // «содрогается»: окно из hole_shudder (18–26 с) с медленным входом/выходом; первый — через first мс, дальше каждые 30–55 с
+  _shudLoop(first) {
+    const A = this.amb; if (!A || A.shudT) return;
+    const wait = first != null ? first : 30000 + Math.random() * 25000;
+    A.shudT = setTimeout(() => { A.shudT = 0; if (!this.ambOn) return; if (!this.muted && !this.silenced) this._ambShudder(); this._shudLoop(); }, wait);
+  }
+  _ambShudder() {
+    const A = this.amb, L = A.layers.shudder, ctx = this.ctx; if (!L) return;
+    const d = 18 + Math.random() * 8, off = L.a + Math.random() * 40, t = ctx.currentTime;
+    const s = ctx.createBufferSource(); s.buffer = L.buf;
+    const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(L.gain, t + 2.5);
+    g.gain.setValueAtTime(L.gain, t + d - 3); g.gain.linearRampToValueAtTime(0, t + d);
+    s.connect(g); g.connect(A.bus); s.start(t, off, d); A.shudN++;
+    s.onended = () => { try { g.disconnect(); } catch (e) {} };
   }
 
   /* ───────── голос дыры ───────── */
@@ -441,12 +541,14 @@ export class Soundscape {
     for (const b of [this.padBus, this.ostBus, this.leadBus]) { b.gain.cancelScheduledValues(t); b.gain.setValueAtTime(b.gain.value, t); b.gain.linearRampToValueAtTime(0, t + 0.04); }
     for (const p of this.pads) { p.g.gain.cancelScheduledValues(t); p.g.gain.setValueAtTime(p.g.gain.value, t); p.g.gain.linearRampToValueAtTime(0, t + 0.04); p.oscs.forEach((o) => { try { o.stop(t + 0.1); } catch (e) {} }); }
     this.pads = []; this.cut = true;
+    if (this.amb) { const g = this.amb.bus.gain; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(0, t + 0.04); }   // эмбиент — тоже music: обрыв разом
   }
   restoreMusic() {
     if (!this.ctx || !this.padBus || !this.cut) return;
     this.cut = false;
     const t = this.ctx.currentTime;
     for (const b of [this.padBus, this.ostBus, this.leadBus]) { b.gain.cancelScheduledValues(t); b.gain.setValueAtTime(b.gain.value, t); b.gain.linearRampToValueAtTime(1, t + 1.2); }
+    if (this.amb && this.ambOn) { const g = this.amb.bus.gain; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(1, t + 1.2); }
   }
 
   /* ───────── эффекты ───────── */

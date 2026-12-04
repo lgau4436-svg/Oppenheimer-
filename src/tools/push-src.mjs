@@ -16,6 +16,7 @@ const INCLUDE = [
   'assets/chalkboard.jpg', 'assets/mesa.jpg', 'assets/pro-wide.jpg', 'assets/pro-eye.jpg', 'assets/field.jpg',
   'assets/fonts/caveat-embedded.css', 'assets/fonts/caveat.css',
   'assets/voice/sample-epilogue.mp3', 'assets/voice/sample-epilogue-2.mp3',
+  ...readdirSync('assets/audio').map((f) => 'assets/audio/' + f),   // эмбиент дыры (v4.1)
   'tools/build-single.mjs', 'tools/publish-github.mjs', 'tools/push-src.mjs', 'tools/shot17.mjs', 'tools/shot20.mjs', 'tools/shot23.mjs', 'tools/shot24.mjs', 'tools/sweep.mjs', 'tools/lobby.mjs',
   'tools/hearing-shots.mjs', 'tools/hearing-start-test.mjs', 'serve-hearing.py',
   // 3D-вступление (комната допроса): прототип + библиотека кадра, лица, постобработка из vendor/addons
@@ -35,6 +36,6 @@ for (const f of INCLUDE) {
   console.log('blob', f, (buf.length / 1024).toFixed(0) + ' KB');
 }
 const t = await api(`/repos/${OWNER}/${REPO}/git/trees`, 'POST', { base_tree: commit.tree.sha, tree });
-const c = await api(`/repos/${OWNER}/${REPO}/git/commits`, 'POST', { message: 'sources v3.5 (BH from GLB) + HANDOFF', tree: t.sha, parents: [commit.sha] });
+const c = await api(`/repos/${OWNER}/${REPO}/git/commits`, 'POST', { message: 'sources v4.1 (BH ambient) + HANDOFF', tree: t.sha, parents: [commit.sha] });
 await api(`/repos/${OWNER}/${REPO}/git/refs/heads/main`, 'PATCH', { sha: c.sha, force: false });
 console.log('залито файлов:', tree.length, 'всего', (total / 1024 / 1024).toFixed(2), 'MB → commit', c.sha.slice(0, 8));

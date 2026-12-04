@@ -546,7 +546,7 @@ function runFlash(i, back = false) {
   if (back) {
     // возвращаемся назад из следующих глав: взрыв не повторяем — дыра уже стоит, карточка через 1.2 с
     sunDim = false; flare = null; setSkyObject(true);
-    audio.unsilence(1); audio.setGeiger(flashSeen ? 0.1 : 0.3); audio.heartbeat(false); audio.tinnitus(false);
+    audio.unsilence(1); audio.setGeiger(flashSeen ? 0.1 : 0.3); audio.heartbeat(false); audio.tinnitus(false); audio.ambient(true, 0.8);
     schedule(() => playChapter(i), 1200);
     return;
   }
@@ -570,7 +570,7 @@ function runFlash(i, back = false) {
   }, 3900);
   // v3.9: текст — только когда белая вспышка почти сошла (3.9–6.9 с), иначе кадр «молочный» и текст тонет
   schedule(() => playChapter(i), 6500);
-  schedule(() => { audio.unsilence(0.45); audio.tinnitus(false); }, 11500);
+  schedule(() => { audio.unsilence(0.45); audio.tinnitus(false); audio.ambient(true, 0.6); }, 11500);   // из тишины после взрыва — первым звучит настоящий гул дыры
 }
 
 function enterChapter(i) {
@@ -595,6 +595,7 @@ function enterChapter(i) {
     g.tStar = +k === i ? 1 : 0;
   }
   audio.setMood(ch.id);
+  if (ch.kind !== 'flash') audio.ambient(i >= FLASH_I && ch.kind !== 'epilogue');   // v4.1: дыра на экране — вместо музыки настоящий эмбиент; во «Вспышке» он входит в момент открытия дыры
   if (ch.kind === 'flash') { runFlash(i, prev > i && flashSeen); return; }
   if (ch.kind === 'epilogue') { runEpilogue(i); return; }
   resetSun(i);
@@ -1037,7 +1038,7 @@ addEventListener('unhandledrejection', (e) => showErr((e.reason && e.reason.mess
 
 // для проверок из консоли
 window.__sky = {
-  go, bh, chapters, nav, scene, camera,
+  audio,  go, bh, chapters, nav, scene, camera,
   get current() { return current; },
   snap: () => { camPos.copy(tPos); camLook.copy(tLook); },
   setHole: (v) => { holeOn = holeTarget = v; sunLevel = 1 - v; },

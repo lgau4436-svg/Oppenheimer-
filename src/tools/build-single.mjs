@@ -42,4 +42,7 @@ for (const [src, dst] of [['assets/models/bh/bh_full.glb', 'public/models/bh_ful
   if (existsSync(src)) { copyFileSync(src, dst); console.log('public/' + dst.slice(7), (readFileSync(dst).length / 1024 / 1024).toFixed(2), 'MB'); }
   else console.log('НЕТ ФАЙЛА', src);
 }
+// эмбиент дыры — тоже отдельные файлы (main.js/audio.js: AMBIENT)
+mkdirSync('public/audio', { recursive: true });
+for (const f of readdirSync('assets/audio')) { copyFileSync('assets/audio/' + f, 'public/audio/' + f); console.log('public/audio/' + f, (readFileSync('public/audio/' + f).length / 1024).toFixed(0) + ' KB'); }
 console.log('dist/site.html + public/index.html', (out.length / 1024 / 1024).toFixed(2), 'MB');
