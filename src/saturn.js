@@ -109,7 +109,8 @@ void main() {
 export function makeSaturn({ radius = 4.3, ringIn = 1.2, ringOut = 2.36, lightPos } = {}) {
   const g = new THREE.Group();
   const ptex = new THREE.CanvasTexture(bandsCanvas()); ptex.colorSpace = THREE.SRGBColorSpace; ptex.anisotropy = 4;
-  const pmat = new THREE.ShaderMaterial({ vertexShader: PLANET_VERT, fragmentShader: PLANET_FRAG,
+  // transparent: попадает в прозрачный проход ПОСЛЕ аддитивных мешей диска (renderOrder −900) → рисуется поверх свечения, не размывается им
+  const pmat = new THREE.ShaderMaterial({ vertexShader: PLANET_VERT, fragmentShader: PLANET_FRAG, transparent: true,
     uniforms: { uMap: { value: ptex }, uLightPos: { value: (lightPos || new THREE.Vector3()).clone() }, uLightCol: { value: new THREE.Color(0xfff0d4) }, uAmb: { value: new THREE.Color(0x050508) }, uCam: { value: new THREE.Vector3() } } });
   const planet = new THREE.Mesh(new THREE.SphereGeometry(radius, 64, 40), pmat);
   planet.scale.set(1, 0.90, 1);                                   // сплюснутый газовый гигант

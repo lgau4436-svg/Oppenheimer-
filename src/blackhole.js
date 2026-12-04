@@ -64,7 +64,7 @@ vec3 sky(vec3 d) {
 // цвет диска в точке пересечения p; v — направление луча.
 // Диск — как в «Интерстелларе»: тонкие борозды, частые по радиусу и долгие по углу (как на пластинке),
 // редкие широкие тёмные полосы, лёгкая турбулентность. Цвет — почти белый у края тени, пыльно-бежевый наружу.
-vec3 diskColor(vec3 p, vec3 v, out float alpha) {
+vec3 diskColor(vec3 p, vec3 v, float ll, out float alpha) {
   float r = length(p);
   float t = clamp((r - uInner) / (uOuter - uInner), 0.0, 1.0);
   float phi = atan(dot(p, gE2), dot(p, gE1));
@@ -75,7 +75,8 @@ vec3 diskColor(vec3 p, vec3 v, out float alpha) {
   float wisp2 = vnoise(vec2(lr * 30.0 - phi * 1.5, phi * 5.0), 6.0);
   float outer = smoothstep(0.36, 1.0, t);
   float dens = smoothstep(0.0, 0.04, t) * (1.0 - outer * (0.78 + 0.22 * wisp)) * (1.0 - 0.6 * outer * smoothstep(0.5, 0.95, wisp2));
-  streak = mix(streak, pow(streak, 1.0 + 1.8 * outer) * (0.55 + 0.9 * wisp2), outer);   // наружу — тонкие рваные нити                   // борозды: процедурные + текстура модели (общий кусок GLSL с мешом диска)
+  streak = mix(streak, pow(streak, 1.0 + 1.8 * outer) * (0.55 + 0.9 * wisp2), outer);
+  streak = mix(streak, pow(streak, 0.65) * (0.75 + 0.7 * wisp2), ll * outer * 0.85);   // огненный хвост вниз-влево: искрящиеся нити   // наружу — тонкие рваные нити                   // борозды: процедурные + текстура модели (общий кусок GLSL с мешом диска)
   // доплер: сторона, идущая к наблюдателю, ярче и чуть голубее
   vec3 tang = normalize(cross(uDiskN, p));
   float beta = sqrt(0.5 / max(r, 1.2));
@@ -84,6 +85,9 @@ vec3 diskColor(vec3 p, vec3 v, out float alpha) {
   float gred = sqrt(max(1.0 - 1.0 / r, 0.0));            // гравитационное красное смещение
   float under = smoothstep(-0.05, 0.2, dot(v, uDiskN));    // луч идёт снизу вверх — видим изнанку диска
   float hot = pow(1.0 - t, 1.6);
+  // доплеровское пятно у нижне-левого края тени (ll — экранная направленность «вниз-влево» от дыры): белое, пересвеченное,
+  // с bloom; хвост — богатая огненная плазма наружу вниз-влево (спека v4.0, п.3)
+  float flare = ll * (1.0 - smoothstep(0.0, 0.5, t)) * (0.55 + 0.45 * smoothstep(0.85, 1.5, doppler));
   float body;
   vec3 col = diskTint(t, doppler, gred, body);
   float outerC = smoothstep(0.35, 0.9, t);
@@ -91,7 +95,10 @@ vec3 diskColor(vec3 p, vec3 v, out float alpha) {
   col = mix(col, vec3(0.29, 0.082, 0.016), smoothstep(0.75, 1.0, t) * 0.6);
   float lum = uDisk * body * (0.22 + 1.3 * streak) * pow(doppler, uBeam) * (1.0 - 0.5 * under);
   lum += uDisk * hot * hot * 0.45;                         // белая кромка у края тени
-  alpha = clamp(dens * (0.7 + 0.3 * streak) * 1.5 * (1.0 - 0.4 * under), 0.0, 1.0);
+  lum *= 1.0 + 0.9 * ll * outer;                           // хвост плазмы — вниз-влево
+  lum += uDisk * flare * flare * 3.2;                      // белое пятно у нижне-левого края тени
+  col = mix(col, vec3(1.0), clamp(flare * 1.6, 0.0, 1.0));
+  alpha = clamp(dens * (0.7 + 0.3 * streak) * 1.5 * (1.0 - 0.4 * under) * (1.0 + 0.35 * ll * outer), 0.0, 1.0);
   return col * lum;
 }
 
@@ -107,6 +114,9 @@ void main() {
 
   gE1 = normalize(cross(uDiskN, vec3(0.0, 0.0, 1.0)));
   gE2 = cross(uDiskN, gE1);
+  // экранная позиция дыры (в пространстве камеры, tan-координаты): от неё считаем сектор «вниз-влево»
+  vec3 hd = normalize(-uCamPos) * uCamRot;
+  vec2 hsp = hd.xy / max(-hd.z, 1e-4);
 
   vec3 col;
   if (uHole < 0.001) {
@@ -144,7 +154,9 @@ void main() {
           vec3 pc = mix(p, pn, d0 / (d0 - d1));
           float rc = length(pc);
           if (rc > uInner && rc < uOuter && !(uSkipNear > 0.5 && dot(pc, uCamPos) > 0.0)) {   // ближнюю сторону рисует меш модели
-            float al; vec3 dc = diskColor(pc, normalize(v), al);
+            float al; vec3 vc = normalize(v) * uCamRot; vec2 sp = vc.xy / max(-vc.z, 1e-4) - hsp;
+            float ll = smoothstep(0.0, 0.55, dot(normalize(sp + vec2(1e-5, 1e-5)), normalize(vec2(-0.8, -0.6))));
+            vec3 dc = diskColor(pc, normalize(v), ll, al);
             acc += trans * al * dc;
             trans *= (1.0 - al);
             if (trans < 0.02) break;
@@ -163,8 +175,8 @@ void main() {
     vec3 cpt = p0 + dir0 * (-dot(p0, dir0));                      // точка ближайшего подхода луча (прямая) — где он «мимо» дыры
     float cosR = dot(normalize(cross(uDiskN, cpt)), -dir0);       // сторона, где диск идёт к нам, ярче
     float asym = 1.0 + 0.55 * cosR * (uBeam / 1.6);
-    float ring = exp(-db * 9.0);                                  // острая линия на краю тени (n=1)
-    float ring2 = exp(-abs(db - 0.055) * 22.0) * 0.45;            // второе кольцо чуть внутри (n=2) — «двойное»
+    float ring = exp(-db * 13.0);                                 // острая линия на краю тени (n=1)
+    float ring2 = exp(-abs(db - 0.05) * 28.0) * 0.5;              // второе кольцо чуть внутри (n=2) — «двойное»
     float halo = exp(-db * 1.6) * smoothstep(0.0, 0.35, sqrt(h2) - B_CRIT);   // мягкое свечение — ТОЛЬКО снаружи тени (внутри чистый чёрный)
     vec3 rc = mix(vec3(1.0, 0.965, 0.90), vec3(1.0), smoothstep(0.0, 0.5, asym - 1.0));   // #fff6e5 → #ffffff
     col += ((ring + ring2) * 0.55 * asym + halo * 0.06) * trans * (0.3 + 0.9 * uDisk) * rc * 0.3;
@@ -192,6 +204,10 @@ void main() {
          + s(vec2(4.0, 4.0)) + s(vec2(-4.0, -4.0)) + s(vec2(4.0, -4.0)) + s(vec2(-4.0, 4.0));
   g *= 0.125;
   c += max(g - 0.5, 0.0) * 0.7 * uBloom * smoothstep(0.0, 0.06, max(c.r, max(c.g, c.b)));   // внутрь чёрной тени свечение не затекает
+  // широкий ореол вокруг пересвеченного (белое доплеровское пятно) — «линзовый» bloom
+  vec3 g2 = s(vec2(16.0, 0.0)) + s(vec2(-16.0, 0.0)) + s(vec2(0.0, 16.0)) + s(vec2(0.0, -16.0))
+         + s(vec2(11.0, 11.0)) + s(vec2(-11.0, -11.0)) + s(vec2(11.0, -11.0)) + s(vec2(-11.0, 11.0));
+  c += max(g2 * 0.125 - 0.6, 0.0) * 0.5 * uBloom * smoothstep(0.1, 0.5, max(c.r, max(c.g, c.b)));
   gl_FragColor = vec4(max(c, 0.0), 1.0);
 }
 `;

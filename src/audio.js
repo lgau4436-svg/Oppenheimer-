@@ -63,16 +63,29 @@ export class Soundscape {
     this.stompOn = false; this.stompFar = false; this.stompBus = null; this.stompLp = null;
     this.cut = false;
     this.fieldWind = null;
+    this.started = false;          // контекст создан (прошли «войти»)
+    this.notRunningSince = 0;     // с какого момента контекст не играет (iOS-прерывание) — для подсказки на экране
+  }
+
+  get running() { return !!this.ctx && this.ctx.state === 'running'; }
+
+  // iOS умеет «прерывать» аудио-сессию страницы (наушники сняты/надеты, уведомление, Siri): контекст встаёт на паузу
+  // ВАЖНО — выход в ноль за 20 мс. Лечим: тип сессии 'playback', resume при любом касании и watchdog раз в секунду.
+  _wake() {
+    if (!this.ctx || this.ctx.state === 'running') { this.notRunningSince = 0; return; }
+    if (!this.notRunningSince) this.notRunningSince = performance.now();
+    try { const p = this.ctx.resume(); if (p && p.catch) p.catch(() => {}); } catch (e) {}
   }
 
   async start() {
-    if (this.ctx) {
-      if (this.ctx.state === 'suspended') { try { await this.ctx.resume(); } catch (e) {} }
-      return;
-    }
+    if (this.ctx) { this._wake(); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     const ctx = (this.ctx = new AC());
+    this.started = true;
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}   // iOS 17+: медиа-сессия — не глушится переключателем и короткими звуками системы
+    ctx.onstatechange = () => this._wake();
+    if (!this._watch) this._watch = setInterval(() => this._wake(), 1000);
     this.master = ctx.createGain(); this.master.gain.value = 0; this.master.connect(ctx.destination);
     this.sfx = ctx.createGain(); this.sfx.gain.value = this.muted ? 0 : 1; this.sfx.connect(ctx.destination);
     this.holeBus = ctx.createGain(); this.holeBus.gain.value = this.muted ? 0 : this.level; this.holeBus.connect(ctx.destination);
@@ -89,7 +102,7 @@ export class Soundscape {
     this._heartLoop();
     if (this.moodId) { const id = this.moodId; this.moodId = null; this.setMood(id); }
     if (this.holeLevel > 0) this.setHole(this.holeLevel);
-    if (ctx.state === 'suspended') { try { await ctx.resume(); } catch (e) {} }
+    if (ctx.state !== 'running') { try { await ctx.resume(); } catch (e) {} }
   }
 
   _applyMaster(tc = 0.3) {

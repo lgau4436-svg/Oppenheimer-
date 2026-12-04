@@ -61,7 +61,7 @@ void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Positio
 const DISC_FRAG = /* glsl */ `
 precision highp float;
 uniform sampler2D uTexDisc; uniform float uTexMix, uTime;
-uniform vec3 uC, uN, uCamPos, uE1, uE2; uniform float uDisk, uHole, uFlare, uRIn, uROut, uGain, uRs, uBeam, uFadeA, uFadeB, uFadeIn;
+uniform vec3 uC, uN, uCamPos, uE1, uE2; uniform float uDisk, uHole, uFlare, uRIn, uROut, uGain, uRs, uBeam, uFadeA, uFadeB, uFadeIn, uTrans;
 varying vec3 vW;
 ${DISK_STREAK}
 void main() {
@@ -94,7 +94,10 @@ void main() {
   vec3 lum = col * (uDisk * body * (0.22 + 1.3 * streak) * pow(doppler, uBeam) * (1.0 - 0.5 * under) + uDisk * hot * hot * 0.4);
   float a = clamp(dens * (0.7 + 0.3 * streak) * 1.5 * (1.0 - 0.4 * under), 0.0, 1.0);
   a *= mix(1.0 - smoothstep(uFadeA, uFadeB, rs), smoothstep(uFadeA, uFadeB, rs), uFadeIn);
-  lum *= uGain * uHole * (1.0 + 7.0 * uFlare);
+  float dcam = length(vW - uCamPos) / uRs;
+  if (dcam < 2.0) discard;                                         // у самой камеры меш виден белыми треугольниками
+  a *= smoothstep(2.0, 5.0, dcam);
+  lum *= uGain * uHole * (1.0 + 7.0 * uFlare) * (1.0 - 0.8 * uTrans);   // перелёт между главами: ребро диска не заливает кадр
   gl_FragColor = vec4(lum * a, a);
 }
 `;
@@ -153,7 +156,7 @@ export function loadBHModel(url, opts) {
         const U = {
           uC: { value: opts.pos.clone() }, uN: { value: N }, uCamPos: { value: new THREE.Vector3(0, 0, 1e4) },
           uDisk: { value: 1 }, uHole: { value: 0 }, uFlare: { value: 0 }, uRIn: { value: opts.rIn }, uROut: { value: opts.rOut }, uRs: { value: opts.rs },
-          uBeam: { value: opts.beam ?? 1.6 }, uTime: { value: 0 }, uTexDisc: { value: discTex }, uTexMix: { value: discTex ? 1 : 0 },
+          uBeam: { value: opts.beam ?? 1.6 }, uTime: { value: 0 }, uTrans: { value: 0 }, uTexDisc: { value: discTex }, uTexMix: { value: discTex ? 1 : 0 },
           uE1: { value: new THREE.Vector3().crossVectors(N, new THREE.Vector3(0, 0, 1)).normalize() }, uE2: { value: new THREE.Vector3() },
         };
         U.uE2.value.crossVectors(N, U.uE1.value);
@@ -176,7 +179,7 @@ export function loadBHModel(url, opts) {
         root.traverse((o) => { if (!o.isMesh) return; o.geometry.dispose(); for (const m of (Array.isArray(o.material) ? o.material : [o.material])) { for (const kk of ['map', 'emissiveMap', 'alphaMap', 'normalMap', 'roughnessMap']) if (m[kk] && !keep.has(m[kk])) m[kk].dispose(); m.dispose(); } });
         resolve({
           group, uniforms: U, planet, sphereR0: R0, scale: k, texture: discTex,
-          update(camera, t, st) { U.uCamPos.value.copy(camera.position); U.uTime.value = t; U.uDisk.value = st.disk; U.uHole.value = st.hole; U.uFlare.value = st.flare; group.visible = st.hole > 0.005; },
+          update(camera, t, st) { U.uCamPos.value.copy(camera.position); U.uTime.value = t; U.uDisk.value = st.disk; U.uHole.value = st.hole; U.uFlare.value = st.flare; U.uTrans.value = st.fast || 0; group.visible = st.hole > 0.005; },
           dispose() { group.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } }); if (discTex) discTex.dispose(); },
         });
       } catch (e) { reject(e); }

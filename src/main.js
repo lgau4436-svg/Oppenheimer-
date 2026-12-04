@@ -222,7 +222,7 @@ function makePlanet({ radius, color, rough = 0.85, metal = 0.05, atmo, atmoPower
 }
 const ringed = { visible: false, position: new THREE.Vector3(), rotation: new THREE.Euler(), scale: new THREE.Vector3(1, 1, 1) };   // старый процедурный «Сатурн» заменён миниатюрным 3D (saturn.js)
 // Сатурн: радиус 0.155 Rs (диаметр ≈ 1/17 диаметра тени ≈ 5.2 Rs), кольца до 2.36 R — см. saturn.js. Свет — PointLight из центра дыры (#ffe8c2, без спада).
-const SAT_R = 0.80 * BH_RS;                                 // диаметр ≈ 0.29 тени (кольца до 0.69 тени) — «~1.8× крупнее» по спеке v3.9
+const SAT_R = 0.16 * BH_RS;                                 // диск планеты ≈ 1/16 тени, кольца ≈ 1/7 тени (спека v4.0: «крошечный далёкий гигант», в 5× меньше v3.9)
 const saturn = makeSaturn({ radius: SAT_R, lightPos: BH_POS });
 saturn.visible = false; saturn.renderOrder = -889;
 scene.add(saturn);
@@ -253,6 +253,7 @@ for (let i = 0; i < NEAR_N; i++) { nearArr[i * 3] = (Math.random() - 0.5) * 90; 
 const nearGeo = new THREE.BufferGeometry(); nearGeo.setAttribute('position', new THREE.BufferAttribute(nearArr, 3));
 const nearMat = new THREE.PointsMaterial({ size: 1.4, map: TEX_SOFT, color: 0xd8d0c4, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true, fog: false });
 const dustNear = new THREE.Points(nearGeo, nearMat); dustNear.frustumCulled = false; dustNear.visible = false;
+const SH_C = new THREE.Vector2(), SH_R = new THREE.Vector2(), DUST_V = new THREE.Vector3();   // тень в NDC: центр и радиусы — пыль перед ней прячем
 scene.add(dustNear);
 
 /* ───────────────────────── созвездия ───────────────────────── */
@@ -333,9 +334,9 @@ const HOLE_R = 460;                                                             
 // камера у дыры: стоим почти в плоскости диска (off — высота над ней), смотрим мимо центра — дыра не по центру кадра
 // holeCam: камера на дистанции R (высота off над диском) под азимутом a; дыра встаёт в заданную ТОЧКУ ЭКРАНА (NDC hx, hy) с учётом крена roll:
 // крен поворачивает экранный сдвиг, поэтому look-смещение считается в повернутой рамке (иначе дыра «уезжает» вбок).
-const HOLE_NDC = { phone: [0.40, 0.44], desk: [0.50, 0.14] };   // телефон: правый верхний квадрант, слева — чёрный космос; компьютер: правее
+const HOLE_NDC = { phone: [0.40, 0.50], desk: [0.50, 0.14] };   // телефон: правый верхний квадрант, слева — чёрный космос; компьютер: правее
 function holeCam(a, R, off, holeSide, narrow, sideK = 1, rollT = 0) {
-  if (narrow) R = 400 + (R - 320) * 0.25; else R *= 1.18;       // телефон: ≈ 14 Rs — тень ≈ 55% ширины, вокруг неё чёрный космос; компьютер: на 18% дальше
+  if (narrow) R = 450 + (R - 320) * 0.25; else R *= 1.32;       // телефон: ≈ 16 Rs (v4.0: отъезд ~12% — тень и нижняя дуга целиком над карточкой); компьютер: на 32% дальше
   const pos = new THREE.Vector3(BH_POS.x + Math.sin(a) * R, planeY(a, R, off), BH_POS.z + Math.cos(a) * R);
   const right = new THREE.Vector3(Math.cos(a), 0, -Math.sin(a));
   const halfH = R * Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)), halfW = halfH * innerWidth / innerHeight;
@@ -412,6 +413,9 @@ const dots = chapters.map((ch, i) => {
 });
 
 const hintNext = $('#hint-next');
+const audioHint = $('#audio-hint');
+// iOS может прервать аудио-сессию (наушники/уведомление): любое касание экрана будит контекст
+document.addEventListener('pointerdown', () => { if (audio.started) audio.start(); }, true);
 hintNext.textContent = isNarrow() ? 'свайп ↑' : 'дальше ↓';
 
 const modal = $('#modal-sources');
@@ -420,6 +424,12 @@ $('#sources-note').textContent = sourcesNote;
 
 /* ───────────────────────── появление текста ───────────────────────── */
 let revealToken = 0;
+
+// текст длиннее карточки (телефон) — карточка едет вниз вместе с печатью, если читатель сам не ушёл вверх
+function pinScroll(el) {
+  const p = el.closest('.panel'); if (!p) return;
+  if (p.scrollHeight - p.scrollTop - p.clientHeight < 56) p.scrollTop = p.scrollHeight;
+}
 
 function typeChalk(el, text, ms, token) {
   el.innerHTML = '';
@@ -430,6 +440,7 @@ function typeChalk(el, text, ms, token) {
     const step = () => {
       if (token !== revealToken || k >= spans.length) return resolve();
       spans[k].classList.add('on');
+      if (k % 3 === 0) pinScroll(el);
       const c = chars[k];
       if (!/\s/.test(c) && (k % 3 === 0 || /[,.:;!?…]/.test(c))) audio.chalkTick();
       k++;
@@ -449,6 +460,7 @@ function typeWords(el, text, token) {
     const step = () => {
       if (token !== revealToken || k >= spans.length) return resolve();
       spans[k].classList.add('on');
+      if (k % 3 === 0) pinScroll(el);
       if (k % 4 === 0) audio.typeTick();
       k++;
       setTimeout(step, 36 + Math.random() * 30);
@@ -461,6 +473,13 @@ async function playChapter(i) {
   const ch = chapters[i], art = arts[i];
   const token = ++revealToken;
   const alive = () => token === revealToken;
+  if (art.dataset.done) {                                     // глава уже прочитана — показываем сразу, без повторной печати
+    art.classList.add('text');
+    art.querySelectorAll('.ch, .w').forEach((e) => e.classList.add('on'));
+    art.querySelectorAll('.doc, .q-who, .q-en, .src, .after, .doc-sign').forEach((e) => e.classList.add('on'));
+    return;
+  }
+  art.querySelectorAll('.doc, .q-who, .q-en, .src, .after, .doc-sign').forEach((e) => e.classList.remove('on'));   // недопечатанная: английский/источник не торчат вперёд русского
   art.classList.add('text');
   await wait(500); if (!alive()) return;
   await typeChalk(art.querySelector('.ttl'), ch.title, 70, token); if (!alive()) return;
@@ -494,6 +513,7 @@ async function playChapter(i) {
     after.classList.add('on');
     await typeChalk(after, ch.after, 45, token);
   }
+  if (alive()) art.dataset.done = '1';
 }
 
 /* ───────────────────────── главы ───────────────────────── */
@@ -522,7 +542,14 @@ function resetSun(i) {
   setSkyObject(i >= FLASH_I);
 }
 
-function runFlash(i) {
+function runFlash(i, back = false) {
+  if (back) {
+    // возвращаемся назад из следующих глав: взрыв не повторяем — дыра уже стоит, карточка через 1.2 с
+    sunDim = false; flare = null; setSkyObject(true);
+    audio.unsilence(1); audio.setGeiger(flashSeen ? 0.1 : 0.3); audio.heartbeat(false); audio.tinnitus(false);
+    schedule(() => playChapter(i), 1200);
+    return;
+  }
   sunDim = false; flare = null;
   setSkyObject(false);            // пока — солнце
   audio.unsilence(1); audio.setGeiger(0.7); audio.heartbeat(true);
@@ -547,7 +574,7 @@ function runFlash(i) {
 }
 
 function enterChapter(i) {
-  current = i;
+  const prev = current; current = i;
   const ch = chapters[i];
   clearTimers();
   revealToken++;
@@ -568,7 +595,7 @@ function enterChapter(i) {
     g.tStar = +k === i ? 1 : 0;
   }
   audio.setMood(ch.id);
-  if (ch.kind === 'flash') { runFlash(i); return; }
+  if (ch.kind === 'flash') { runFlash(i, prev > i && flashSeen); return; }
   if (ch.kind === 'epilogue') { runEpilogue(i); return; }
   resetSun(i);
   audio.subSwell(false); audio.stomp(false);
@@ -616,7 +643,8 @@ function runEpilogue(i) {
 }
 
 /* ───────────────────────── цикл ───────────────────────── */
-let last = performance.now(), tAcc = 0, bhChecked = false;
+let last = performance.now(), tAcc = 0, bhChecked = false, camFast = 0;
+const prevCamPos = new THREE.Vector3();
 function loop(now) {
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now; tAcc += dt;
@@ -642,7 +670,7 @@ function loop(now) {
     if (g) {
       // созвездие — в свободном углу кадра (NDC), не поверх тени: телефон — верхний левый угол над Сатурном, компьютер — над панелью слева
       camera.updateMatrixWorld();
-      SAT_T.set(narrow ? -0.62 : -0.52, narrow ? 0.80 : 0.66, 0.5).unproject(camera); SAT_DIR.copy(SAT_T).sub(camera.position).normalize();
+      SAT_T.set(narrow ? -0.70 : -0.52, narrow ? 0.86 : 0.66, 0.5).unproject(camera);   // телефон: самый верхний левый угол — над Сатурном, не на нём SAT_DIR.copy(SAT_T).sub(camera.position).normalize();
       const cd = narrow ? 150 : 260;                                     // ближе дыры — летит рядом с камерой
       g.group.position.copy(camera.position).addScaledVector(SAT_DIR, cd); g.group.lookAt(c.pos);
     }
@@ -655,6 +683,8 @@ function loop(now) {
 
   const k = 1 - Math.exp(-dt * 2.2);
   camPos.lerp(tPos, k); camLook.lerp(tLook, k);
+  const camSpeed = dt > 0 ? prevCamPos.distanceTo(camPos) / dt : 0; prevCamPos.copy(camPos);   // перелёт между главами → меши диска приглушаем
+  camFast += (THREE.MathUtils.clamp((camSpeed - 90) / 220, 0, 1) - camFast) * (1 - Math.exp(-dt * 4));
   const kp = 1 - Math.exp(-dt * 3);
   smx += (mx - smx) * kp; smy += (my - smy) * kp;
   camera.position.set(camPos.x + smx * 1.6, camPos.y + smy * 1.0, camPos.z);
@@ -696,9 +726,23 @@ function loop(now) {
   dustNear.visible = nearMat.opacity > 0.005;
   if (dustNear.visible) {
     const pull = THREE.MathUtils.clamp((900 - camera.position.distanceTo(BH_POS)) / 600, 0.15, 1.4);
+    // тень в NDC (центр/радиусы): частица пыли ПЕРЕД тенью выглядит как «звезда внутри дыры» (спека v4.0, п.1) — уводим её за камеру
+    const cull = holeOn > 0.5;
+    if (cull) {
+      camera.updateMatrixWorld();
+      DUST_V.copy(BH_POS).project(camera); SH_C.set(DUST_V.x, DUST_V.y);
+      const dRs = camera.position.distanceTo(BH_POS) / BH_RS;
+      SH_R.y = Math.tan(Math.asin(Math.min(0.95, 2.6 / dRs))) / Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
+      SH_R.x = SH_R.y * innerHeight / innerWidth;
+    }
     for (let i = 0; i < NEAR_N; i++) {
       nearArr[i * 3 + 2] -= dt * nearSpd[i] * (2 + 9 * pull);
       if (nearArr[i * 3 + 2] < -120) { nearArr[i * 3 + 2] = -3 - Math.random() * 6; nearArr[i * 3] = (Math.random() - 0.5) * 90; nearArr[i * 3 + 1] = (Math.random() - 0.5) * 50; }
+      else if (cull && nearArr[i * 3 + 2] < 0) {
+        DUST_V.set(nearArr[i * 3], nearArr[i * 3 + 1], nearArr[i * 3 + 2]).applyQuaternion(camera.quaternion).add(camera.position).project(camera);
+        const ddx = (DUST_V.x - SH_C.x) / SH_R.x, ddy = (DUST_V.y - SH_C.y) / SH_R.y;
+        if (ddx * ddx + ddy * ddy < 1.12) { nearArr[i * 3 + 2] = 30; nearArr[i * 3] = 0; nearArr[i * 3 + 1] = 0; }
+      }
     }
     nearGeo.attributes.position.needsUpdate = true;
     dustNear.position.copy(camera.position); dustNear.quaternion.copy(camera.quaternion);
@@ -714,7 +758,7 @@ function loop(now) {
   }
 
   try { bh.render(camera, tAcc); } catch (e) { bh.disable(); console.error(e); }
-  if (bhModel.api) bhModel.api.update(camera, tAcc, { disk: holeDisk, hole: holeOn, flare: bh.uniforms.uFlare.value });
+  if (bhModel.api) bhModel.api.update(camera, tAcc, { disk: holeDisk, hole: holeOn, flare: bh.uniforms.uFlare.value, fast: camFast });
   // у дыры небо целиком считает трассировка (со своими звёздами и линзированием): ближние 3D-звёзды/туманности гасим —
   // иначе они рисуются поверх чёрной тени («звёзды внутри дыры») и серой вуалью ложатся на диск
   for (const o of FG_SKY) { o.visible = holeOn < 0.985; if (o.visible) o.material.opacity = o.userData.o * (1 - holeOn); }
@@ -732,7 +776,7 @@ function loop(now) {
     const narrow = innerWidth < 900;
     const shY = Math.tan(Math.asin(Math.min(0.95, 2.6 * BH_RS / camera.position.distanceTo(BH_POS)))) / Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
     const shX = shY * innerHeight / innerWidth;
-    const sx = SAT_T.x - (narrow ? 1.75 : 2.2) * shX, sy = Math.min(SAT_T.y + (narrow ? 0.72 : 0.55) * shY, 0.88);   // «10 часов», за свечением дуги
+    const sx = SAT_T.x - (narrow ? 2.1 : 2.4) * shX, sy = Math.min(SAT_T.y + (narrow ? 0.75 : 0.6) * shY, 0.88);   // «9:30–10:00», в пустом чёрном космосе за свечением
     SAT_T.set(sx, sy, SAT_T.z).unproject(camera);                        // точка на луче (дальняя)
     SAT_DIR.copy(SAT_T).sub(camera.position).normalize();
     SAT_UP.copy(BH_POS).sub(camera.position);                             // глубина дыры вдоль луча
@@ -742,6 +786,7 @@ function loop(now) {
     saturn.userData.pmat.uniforms.uCam.value.copy(camera.position); saturn.userData.rmat.uniforms.uCenter.value.copy(saturn.position);
     saturn.userData.planet.rotation.y += dt * 0.03;
   }
+  if (audioHint && audio.started) audioHint.classList.toggle('on', !audio.running && performance.now() - audio.notRunningSince > 2500);
   renderer.render(scene, camera);
   if (!bhChecked) { bhChecked = true; if ((renderer.info.programs || []).some((p) => p.diagnostics && p.diagnostics.runnable === false)) { console.error('шейдер дыры не собрался — отключаю'); bh.disable(); setSkyObject(current >= FLASH_I); } }
   bh.adapt(dt);
