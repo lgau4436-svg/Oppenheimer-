@@ -61,7 +61,7 @@ for (const [src, dst] of FILES) {
   entries.push({ path: dst, mode: '100644', type: 'blob', sha: blob.sha });
 }
 
-const msg = 'site v4.4 polish: predim before flash, clean back-nav, lobby HUD ' + new Date().toISOString();
+const msg = 'site v4.5 hearing room: even faces, eyes, necks, no haze; free look before the blink ' + new Date().toISOString();
 const tree = await api(`/repos/${owner}/${REPO}/git/trees`, 'POST', { base_tree: commit.tree.sha, tree: entries });
 const nc = await api(`/repos/${owner}/${REPO}/git/commits`, 'POST', { message: msg, tree: tree.sha, parents: [commit.sha] });
 await api(`/repos/${owner}/${REPO}/git/refs/heads/main`, 'PATCH', { sha: nc.sha, force: false });

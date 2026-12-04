@@ -538,6 +538,7 @@ let current = -1, started = false, modalOpen = false;
 let flare = null, sunDim = false, flashSeen = false, scared = false, flareT = -1, finAz = 0.75, prologue = false;
 
 function go(i) {
+  if (introActive) return;                                          // v4.5: идёт 3D-вступление (в т.ч. свободный обзор — там тянут экран) — главы не листаем
   i = Math.max(0, Math.min(chapters.length - 1, i));
   if (i === current) return;
   enterChapter(i);
@@ -980,6 +981,7 @@ function prepareHearing() {
   try {
     hearingReady = createHearingIntro(hearingCanvas, {
       cap: capEl,
+      hint: $('#hear-hint'), freeLook: true,                       // v4.5: после «…нет» — свободный обзор (тянуть), тап — морг → пролог
       onClosed: () => {
         // за сомкнутыми веками уже разложен первый кадр пролога: он сидит в поле
         const pro = $('#prologue'); pro.style.transition = 'none'; pro.classList.add('on'); eyeView();
@@ -1000,7 +1002,7 @@ async function runHearing(withSound) {
   hearing = h; introActive = true; document.body.classList.add('intro'); window.__hearing = h; window.__audio = audio;   // отладка (tools/sound-test.mjs)
   h.start(600);                                               // 0.6 с в чёрном — экран входа гаснет, потом первый удар
   if (withSound) audio.introStomp(0.6);                       // толпа бьёт ногами о пол, 3 с по нарастающей — на чёрном; обрыв на склейке (TL.cut = 3.0)
-  schedule(() => { if (h.state !== 'done') h.abandon(); }, 45000);   // страховка: кадры не идут — не висим в чёрном
+  schedule(() => { if (h.state !== 'done' && h.state !== 'free') h.abandon(); }, 45000);   // страховка: кадры не идут — не висим в чёрном (в свободном обзоре пользователь может сидеть сколько хочет)
 }
 async function begin(withSound) {
   if (started) return;

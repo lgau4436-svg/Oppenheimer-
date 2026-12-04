@@ -23,6 +23,20 @@ const rnd = (a, b) => a + Math.random() * (b - a);
 let seed = 11; const rand = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
 const rr = (a, b) => a + rand() * (b - a);
 
+// текстура корешка папки (процедурная, 64×256): тёмные кромки, ярлык с 2–3 строками «титула», потёртости. Умножается на цвет экземпляра
+function spineTexture() {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 256; const g = c.getContext('2d');
+  const lg = g.createLinearGradient(0, 0, 64, 0); lg.addColorStop(0, '#9a9a9a'); lg.addColorStop(0.12, '#e6e6e6'); lg.addColorStop(0.5, '#d2d2d2'); lg.addColorStop(0.88, '#e6e6e6'); lg.addColorStop(1, '#8e8e8e');
+  g.fillStyle = lg; g.fillRect(0, 0, 64, 256);
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(${rnd() < 0.5 ? 0 : 255},${rnd() < 0.5 ? 0 : 255},${rnd() < 0.5 ? 0 : 255},${0.05 + rnd() * 0.08})`; g.fillRect(rnd() * 64, rnd() * 256, 1 + rnd() * 2, 1 + rnd() * 3); }
+  g.fillStyle = '#f2eee2'; g.fillRect(10, 30, 44, 70);                                  // ярлык
+  g.strokeStyle = 'rgba(60,50,40,.55)'; g.lineWidth = 1; g.strokeRect(10.5, 30.5, 43, 69);
+  g.fillStyle = 'rgba(40,34,30,.7)'; g.fillRect(16, 40, 32, 3); g.fillRect(16, 49, 26, 2); g.fillRect(16, 56, 30, 2); g.fillRect(16, 66, 20, 2);   // «титул»
+  g.fillStyle = 'rgba(70,60,50,.45)'; g.fillRect(12, 120, 40, 2); g.fillRect(12, 126, 40, 2); g.fillRect(12, 200, 40, 2);                        // линии тиснения
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+
 export function buildRoom(scene, renderer) {
   const { L, W, H } = ROOM;
   const root = new THREE.Group(); scene.add(root);
@@ -59,17 +73,17 @@ export function buildRoom(scene, renderer) {
   const trimMat = std(0x4a3421, 0.6), darkMat = std(0x241d16, 0.8), frameMat = std(0xe3e4d8, 0.6);
   const leather = std(0x2a221c, 0.55), chairWood = new THREE.MeshStandardMaterial({ map: T.oak, color: 0x8a6442, roughness: 0.5 });
   const metal = std(0xb9b4a6, 0.35, { metalness: 0.85 }), brass = std(0xb08a4a, 0.3, { metalness: 0.9 });
-  const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xeaf2f5, roughness: 0.04, metalness: 0, transparent: true, opacity: 0.16, envMapIntensity: 0.9, side: THREE.DoubleSide, depthWrite: false });
+  const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xeaf2f5, roughness: 0.14, metalness: 0, transparent: true, opacity: 0.16, envMapIntensity: 0.45, side: THREE.DoubleSide, depthWrite: false });   // v4.5: стаканы/пепельницы — без белых «бликов»-дисков
   const waterMat = new THREE.MeshPhysicalMaterial({ color: 0xcfe3ea, roughness: 0.08, transparent: true, opacity: 0.45, envMapIntensity: 1.0, depthWrite: false });
-  const paperMat = () => new THREE.MeshStandardMaterial({ map: T.paper, roughness: 0.9 });
+  const paperMat = () => new THREE.MeshStandardMaterial({ map: T.paper, color: 0xcfc6b2, roughness: 0.96 });   // v4.5: бумага — не белая (иначе под солнцем 1.0 → белое без фактуры)
   const folderMat = new THREE.MeshStandardMaterial({ map: T.folder, roughness: 0.85 });
-  const padMat = std(0xe9d98a, 0.9), blindMat = std(0xe9e6da, 0.7, { side: THREE.DoubleSide });
+  const padMat = std(0xe0cf82, 0.92), blindMat = std(0xcfc9b8, 0.78, { side: THREE.DoubleSide });   // v4.5: жалюзи темнее — не «горят»
 
   /* ── пол, потолок ── */
   mesh(new THREE.PlaneGeometry(L, W), floorMat, 0, 0, 0, root, false, true).rotation.x = -Math.PI / 2;
   mesh(new THREE.PlaneGeometry(L, W), ceilMat, 0, H, 0, root, false, true).rotation.x = Math.PI / 2;
   // светильники: две люминесцентные панели
-  const lampMat = new THREE.MeshStandardMaterial({ color: 0xfff8ec, emissive: 0xfff4dc, emissiveIntensity: 1.6, roughness: 0.4 });
+  const lampMat = new THREE.MeshStandardMaterial({ color: 0xfff8ec, emissive: 0xfff4dc, emissiveIntensity: 0.6, roughness: 0.4 });   // v4.5: 0.9 → 0.6 — панели не слепят при взгляде вверх (свободный обзор)
   for (const x of [-0.75, 0.75]) { box(1.25, 0.07, 0.38, frameMat, x, H - 0.035, 0, root, false); box(1.15, 0.02, 0.3, lampMat, x, H - 0.075, 0, root, false); }
 
   /* ── стены (внутренние плоскости) + плинтус ── */
@@ -135,7 +149,7 @@ export function buildRoom(scene, renderer) {
   buildUnit(3.0, 2.25, 0.34, 0, -W / 2 + 0.17, 0);                  // дальняя стена — во всю ширину
   buildUnit(1.9, 2.1, 0.32, -L / 2 + 0.16, 0.35, Math.PI / 2);       // левая стена — короче
   if (binders.length) {
-    const im = new THREE.InstancedMesh(binderGeo, new THREE.MeshStandardMaterial({ roughness: 0.75 }), binders.length);
+    const im = new THREE.InstancedMesh(binderGeo, new THREE.MeshStandardMaterial({ roughness: 0.8, map: spineTexture() }), binders.length);   // v4.5: корешок с ярлыком
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), s = new THREE.Vector3(), col = new THREE.Color();
     binders.forEach((b, i) => {
       e.set(0, 0, b.lean); q.setFromEuler(e); p.set(b.x, b.y, b.z); s.set(b.w, b.h, b.d);
@@ -167,9 +181,9 @@ export function buildRoom(scene, renderer) {
     slat.castShadow = false; slat.receiveShadow = false; root.add(slat);
     box(0.05, 0.05, 0.05, frameMat, xw - 0.07, yB + 0.02, WIN.z, root, false);                  // карниз
     // вид: яркое небо, полоса деревьев, дальнее здание
-    const sky = mesh(new THREE.PlaneGeometry(6, 4.5), new THREE.MeshBasicMaterial({ color: 0xf4f6f3 }), xw + 1.2, 2.0, WIN.z, root, false, false); sky.rotation.y = -Math.PI / 2;
-    const tree = mesh(new THREE.PlaneGeometry(6, 1.3), new THREE.MeshBasicMaterial({ color: 0x6d7a5a }), xw + 1.1, 1.25, WIN.z, root, false, false); tree.rotation.y = -Math.PI / 2;
-    const bld = mesh(new THREE.PlaneGeometry(2.2, 1.9), new THREE.MeshBasicMaterial({ color: 0xc9c3b2 }), xw + 1.0, 1.3, WIN.z - 1.3, root, false, false); bld.rotation.y = -Math.PI / 2;
+    const sky = mesh(new THREE.PlaneGeometry(6, 4.5), new THREE.MeshBasicMaterial({ color: 0xd3d9d4 }), xw + 1.2, 2.0, WIN.z, root, false, false); sky.rotation.y = -Math.PI / 2;   // v4.5: пасмурное небо, не белое
+    const tree = mesh(new THREE.PlaneGeometry(6, 1.3), new THREE.MeshBasicMaterial({ color: 0x5a684c }), xw + 1.1, 1.25, WIN.z, root, false, false); tree.rotation.y = -Math.PI / 2;
+    const bld = mesh(new THREE.PlaneGeometry(2.2, 1.9), new THREE.MeshBasicMaterial({ color: 0xb1ab9a }), xw + 1.0, 1.3, WIN.z - 1.3, root, false, false); bld.rotation.y = -Math.PI / 2;
     // батарея под окном
     box(1.1, 0.5, 0.1, std(0xd3d4c8, 0.5, { metalness: 0.3 }), xw - 0.08, 0.42, WIN.z, root);
     box(1.1, 0.02, 0.12, std(0x8d8f86, 0.5, { metalness: 0.4 }), xw - 0.08, 0.68, WIN.z, root, false);
@@ -198,13 +212,13 @@ export function buildRoom(scene, renderer) {
   }
 
   /* ── свет: день из окна (ключ с тенями), мягкое заполнение, лица со стороны камеры ── */
-  const sun = new THREE.DirectionalLight(0xfff1dc, 2.3);
+  const sun = new THREE.DirectionalLight(0xfff1dc, 1.55);                              // v4.5: 2.3 → белая бумага/жалюзи/воротник пересвечивались (его «блики, засветления»)
   sun.position.set(L / 2 + 1.0, 2.4, WIN.z + 0.4); sun.target.position.set(-0.1, 0.3, -0.35);
   sun.castShadow = true; sun.shadow.mapSize.set(Math.min(innerWidth, innerHeight) < 600 ? 1024 : 2048, Math.min(innerWidth, innerHeight) < 600 ? 1024 : 2048);
   const sc = sun.shadow.camera; sc.near = 0.5; sc.far = 8; sc.left = -2.3; sc.right = 2.3; sc.top = 2.3; sc.bottom = -2.3;
   sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.025; sun.shadow.radius = 2;
   root.add(sun); root.add(sun.target);
-  const winLight = new THREE.RectAreaLight(0xe4eef5, 2.4, WIN.w, WIN.h);
+  const winLight = new THREE.RectAreaLight(0xe4eef5, 1.45, WIN.w, WIN.h);
   winLight.position.set(L / 2 - 0.06, WIN.y0 + WIN.h / 2, WIN.z); winLight.lookAt(0, 0.9, WIN.z - 0.2); root.add(winLight);
   const hemi = new THREE.HemisphereLight(0xeef2f4, 0x6a5a48, 0.7); root.add(hemi);
   root.add(new THREE.AmbientLight(0xd4d6cc, 0.35));

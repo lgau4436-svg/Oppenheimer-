@@ -23,7 +23,7 @@ export function createHearingIntro(canvas, opts = {}) {
   renderer.setPixelRatio(Math.min(devicePixelRatio, IS_PHONE ? 1.5 : 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.12;
+  renderer.toneMappingExposure = 0.95;                                      // v4.5: 1.12 → 0.95 (бумага/жалюзи/воротники не пересвечены)
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(56, 1, 0.03, 30);
@@ -32,7 +32,7 @@ export function createHearingIntro(canvas, opts = {}) {
   /* ── постобработка: bloom + виньетка + «веки» (чёрные шторки) + расфокус + лёгкое зерно ── */
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.2, 0.5, 1.1);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.07, 0.35, 1.6);   // v4.5: bloom почти выключен — только настоящие HDR-источники (было 0.2/0.5/1.1: белые ореолы вокруг бумаги и стаканов)
   composer.addPass(bloom);
   const grade = new ShaderPass({
     name: 'GradePass',
@@ -100,16 +100,28 @@ export function createHearingIntro(canvas, opts = {}) {
   const camState = { yaw: 0, pitch: 0, roll: 0, bob: 0, fwd: 0 };
   const free = { yaw: 0, pitch: 0 };
   let freeOn = false, dragging = false, lastX = 0, lastY = 0;
-  const onDown = (e) => { if (!freeOn) return; dragging = true; lastX = e.clientX; lastY = e.clientY; };
-  const onUp = () => { dragging = false; };
+  // v4.5 (сайт, opts.freeLook): после «…нет» — свободный обзор. Тянем — смотрим (везде, куда хватает шеи);
+  // тап без движения — морг: веки смыкаются над тем, на что смотрели, и открываются уже на пролог
+  let dragId = -1, downX = 0, downY = 0, downT = 0, moved = 0;
+  const onDown = (e) => {
+    if (!freeOn || !opts.freeLook || state !== 'free') return;
+    dragging = true; dragId = e.pointerId; lastX = downX = e.clientX; lastY = downY = e.clientY; downT = e.timeStamp; moved = 0;   // e.timeStamp — время самого события: долгий кадр не превращает тап в «удержание»
+  };
+  const onUp = (e) => {
+    if (!dragging || e.pointerId !== dragId) return;
+    dragging = false;
+    if (moved < 10 && e.timeStamp - downT < 2500) blinkNow();  // палец не увёл — это тап (порог 2.5 с: на медленном телефоне события обрабатываются с задержкой в кадр)
+  };
+  const onCancel = (e) => { if (e.pointerId === dragId) dragging = false; };
   const onMove = (e) => {
-    if (!freeOn || !dragging) return;
+    if (!freeOn || !dragging || e.pointerId !== dragId) return;
     free.yaw -= (e.clientX - lastX) * 0.0032; free.pitch -= (e.clientY - lastY) * 0.0028;
-    free.pitch = Math.max(-0.9, Math.min(0.5, free.pitch));
+    free.pitch = Math.max(-1.1, Math.min(0.9, free.pitch));         // −63°…+52°: стол/руки и потолок
+    moved = Math.max(moved, Math.hypot(e.clientX - downX, e.clientY - downY));
     lastX = e.clientX; lastY = e.clientY;
   };
-  if (opts.interactive) {
-    addEventListener('pointerdown', onDown); addEventListener('pointerup', onUp); addEventListener('pointermove', onMove);
+  if (opts.interactive || opts.freeLook) {
+    addEventListener('pointerdown', onDown); addEventListener('pointerup', onUp); addEventListener('pointermove', onMove); addEventListener('pointercancel', onCancel);
   }
 
   /* ── Робб: говорит «Мистер Роберт Оппенгеймер» — голова дёргается в ритме речи, локти на столе ── */
@@ -193,6 +205,15 @@ export function createHearingIntro(canvas, opts = {}) {
   const CLOSE_MS = 1400;
   const hold = { close: null, open: null };   // отладка: заморозить веки на заданной степени закрытия/открытия
   let curT = 0, raf = 0, disposed = false;
+  // свободный обзор: таймлайн замирает (tFrozen), люди продолжают дышать/моргать по своим часам tIdle
+  let tFrozen = false, freeT = 0, freeT0 = 0;
+  function enterFree(now) {
+    state = 'free'; freeT = curT; freeT0 = now; tFrozen = true;
+    const e = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ');   // стартуем оттуда, куда смотрели, — без рывка
+    free.yaw = e.y; free.pitch = e.x; freeOn = true;
+    if (opts.hint) setTimeout(() => { if (state === 'free') opts.hint.style.opacity = 1; }, 600);
+  }
+  function blinkNow() { if (state !== 'free') return; state = 'closing'; closeT0 = performance.now(); dragging = false; if (opts.hint) opts.hint.style.opacity = 0; }
   const dbg = { on: false, freeze: false, pos: new THREE.Vector3(), tgt: new THREE.Vector3() };
   const emit = (name) => { try { opts[name]?.(); } catch (e) { console.error(e); } };
 
@@ -211,16 +232,20 @@ export function createHearingIntro(canvas, opts = {}) {
   function frame(now) {
     raf = requestAnimationFrame(frame);
     if (!started || !S.robb) return;
-    if (!dbg.freeze && !seekHold) curT = (now - t0) / 1000;
+    if (!dbg.freeze && !seekHold && !tFrozen) curT = (now - t0) / 1000;
     const t = curT;
-    if (state === 'playing' && opts.onClosed && t >= TL.close0) { state = 'closing'; closeT0 = now; }   // сайт: после «нет» — веки; прототип — свободный обзор
+    const tIdle = tFrozen ? freeT + (now - freeT0) / 1000 : t;      // в паузе — свои часы для дыхания/морганий
+    if (state === 'playing' && opts.onClosed && t >= TL.close0) {   // сайт: после «нет» — свободный обзор (opts.freeLook), тап — веки; иначе — веки сразу
+      if (opts.freeLook) enterFree(now); else { state = 'closing'; closeT0 = now; }
+    }
     if (state === 'closing') { closeK = hold.close != null ? hold.close : smoother((now - closeT0) / CLOSE_MS); if (closeK >= 1) { state = 'closed'; emit('onClosed'); } }
     if (state === 'opening') { openK = hold.open != null ? hold.open : smoother((now - openT0) / openMs); if (openK >= 1) { state = 'done'; emit('onOpened'); } }
     const after = state !== 'playing' && state !== 'idle';        // после «нет»: веки смыкаются / сомкнуты / открываются
-    robbTalk(t); animateHands(t); breathe(t);
+    robbTalk(tIdle); animateHands(tIdle); breathe(tIdle);
+    if (state === 'free') { S.robb.head.rotateY(Math.sin(tIdle * 0.35) * 0.03); S.robb.head.rotateX(Math.sin(tIdle * 0.5 + 1) * 0.015); }   // в паузе Робб чуть «живой»
     // Оппенгеймер (виден спереди до врезки): до морга смотрит «сквозь» — вниз-вперёд, после морга поднимает глаза на Робба
-    { const lk = smooth(seg(t, TL.blink1 - 0.1, TL.blink1 + 0.9)); S.me.lookAtWorld(V3(0.03, -0.06 - 0.34 * (1 - lk), -1)); }
-    S.robb.setBlink(idleBlink(t, 0.9)); S.law.setBlink(idleBlink(t, 2.3));   // живые люди: моргают и в паузах
+    { const lk = smooth(seg(t, TL.blink1 - 0.1, TL.blink1 + 0.9)); S.me.lookAtWorld(V3(0.03, -0.06 - 0.2 * (1 - lk), -1)); }   // v4.5: вниз на 11° (было 19°) — при большем наклоне видны только белки («глаза не открываются»)
+    S.robb.setBlink(idleBlink(tIdle, 0.9)); S.law.setBlink(idleBlink(tIdle, 2.3));   // живые люди: моргают и в паузах
     if (state === 'playing' || state === 'idle') captions(t);
     if (dbg.freeze) { S.robb.head.quaternion.copy(S.robb.headBaseQ); S.robb.upper.rotation.x = 0; }
     // ── камера ──
@@ -243,7 +268,7 @@ export function createHearingIntro(canvas, opts = {}) {
       const front = V3(0.28, S.EYE_H + 0.02, -0.22), frontTgt = S.ME_EYE.clone().add(V3(0, -0.02, 0));   // ~16° от оси: меньше виден бок головы (смаз планарной проекции)
       const cutEye = TL.wake1 - 0.5;                                           // 6.3 — врезка в глаза
       const push = smoother(seg(t, TL.wake0, cutEye));                         // налёт на лицо 5.5–6.3
-      const eye = S.ME_EYE.clone().add(V3(st + Math.sin(t * 0.9) * 0.004, camState.bob + Math.sin(t * 1.25) * 0.003, 0));
+      const eye = S.ME_EYE.clone().add(V3(st + Math.sin(tIdle * 0.9) * 0.004, camState.bob + Math.sin(tIdle * 1.25) * 0.003, 0));   // дыхание — и в свободном обзоре
       const fp = t >= cutEye;
       if (!fp) {
         camera.position.copy(front).lerp(S.ME_EYE, push * 0.62);              // 0.62 → ~34 см от глаз: ближе — портрет на сетке уже «плывёт»
@@ -260,12 +285,14 @@ export function createHearingIntro(canvas, opts = {}) {
     }
     if (nk !== 0) camera.rotateY(nk * 0.05);
     camera.rotateZ(camState.roll);
-    // ── свободный обзор (только в прототипе) ──
+    // ── свободный обзор: камера от free.yaw/pitch (в прототипе и на сайте после «нет»); пока моргаем — смотрим туда же ──
     if (freeOn) {
       camera.rotation.set(0, 0, 0);
       const e = new THREE.Euler(free.pitch, free.yaw, 0, 'YXZ');
       camera.quaternion.setFromEuler(e);
       camera.rotateZ(camState.roll);
+    }
+    if (state === 'free') {                                           // только пока смотрим: веки раздёрнуты, без размытия/виньетки
       lid.value = 0; fade.value = 0; pulse.value = 0; blurAmt.value = 0; focus.value = 1; vig.value = 1.05;
       lidC.value = 0; curt.value = 0;
     } else {
@@ -284,8 +311,9 @@ export function createHearingIntro(canvas, opts = {}) {
       const ck = (state === 'closing' || state === 'closed') ? closeK : 0;
       const gazeDown = seg(t, TL.gaze0, TL.gaze1);
       blurAmt.value = 1.1 * ck;
-      focus.value = lerp(1.0, 0.8, gazeDown) + 0.05 * Math.sin(t * 0.6) - 0.15 * ck;
-      vig.value = 1.15 + 0.3 * gazeDown + 0.5 * ck;
+      const fl = tFrozen ? 1 : 0;                                      // после свободного обзора темнеем оттуда же, где были (фокус 1, виньетка 1.05) — без скачка
+      focus.value = lerp(lerp(1.0, 0.8, gazeDown), 1.0, fl) + 0.05 * Math.sin(t * 0.6) - 0.15 * ck;
+      vig.value = lerp(1.15 + 0.3 * gazeDown, 1.05, fl) + 0.5 * ck;
     }
     composer.render();
   }
@@ -310,13 +338,15 @@ export function createHearingIntro(canvas, opts = {}) {
     abandon() {
       if (state === 'done' || state === 'idle') return;
       const wasClosed = state === 'closed' || state === 'opening';
+      if (opts.hint) opts.hint.style.opacity = 0;
       state = 'closed'; if (!wasClosed) emit('onClosed');
       state = 'done'; emit('onOpened');
     },
     dispose() {
       if (disposed) return; disposed = true;
       cancelAnimationFrame(raf); removeEventListener('resize', resize);
-      if (opts.interactive) { removeEventListener('pointerdown', onDown); removeEventListener('pointerup', onUp); removeEventListener('pointermove', onMove); }
+      if (opts.interactive || opts.freeLook) { removeEventListener('pointerdown', onDown); removeEventListener('pointerup', onUp); removeEventListener('pointermove', onMove); removeEventListener('pointercancel', onCancel); }
+      if (opts.hint) opts.hint.style.opacity = 0;
       if (cap) { cap.textContent = ''; cap.style.opacity = 0; }
       try { composer.dispose(); } catch (e) {}
       renderer.dispose(); renderer.forceContextLoss();
@@ -325,6 +355,7 @@ export function createHearingIntro(canvas, opts = {}) {
     seek(t) { if (state === 'idle') state = 'playing'; curT = t; t0 = performance.now() - t * 1000; started = true; seekHold = true; canvas.style.visibility = 'visible'; },
     play() { seekHold = false; t0 = performance.now() - curT * 1000; },
     free(v) { freeOn = v; },
+    blink() { blinkNow(); },                                        // отладка: морг из свободного обзора
     freeze(v) { dbg.freeze = v; },
     hold(h) { hold.close = h && h.close != null ? h.close : null; hold.open = h && h.open != null ? h.open : null; },   // { close: 0.5 } / { open: 0.5 } / null
     debugCam(pos, tgt) { dbg.pos.set(...pos); dbg.tgt.set(...tgt); dbg.on = true; },
@@ -352,7 +383,7 @@ export function createHearingIntro(canvas, opts = {}) {
       }
       return out;
     },
-    dbg() { return { t: curT, state, lid: lid.value, stompLid, fade: fade.value, pulse: pulse.value, bob: camState.bob, focus: focus.value, vig: vig.value, blur: blurAmt.value, curtain: curt.value }; },
+    dbg() { return { t: curT, state, lid: lid.value, stompLid, fade: fade.value, pulse: pulse.value, bob: camState.bob, focus: focus.value, vig: vig.value, blur: blurAmt.value, curtain: curt.value, free: freeOn, yaw: +free.yaw.toFixed(3), pitch: +free.pitch.toFixed(3) }; },
     get t() { return curT; },
     get state() { return state; },
     ready: S.people,                                            // промис: фигуры загружены и расставлены

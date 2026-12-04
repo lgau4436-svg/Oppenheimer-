@@ -21,6 +21,11 @@ const INCLUDE = [
   'tools/hearing-shots.mjs', 'tools/hearing-start-test.mjs', 'serve-hearing.py',
   // 3D-вступление (комната допроса): прототип + библиотека кадра, лица, постобработка из vendor/addons
   'hearing/index.html', 'hearing/main.js', 'hearing/intro.js', 'hearing/scene.js', 'hearing/room.js', 'hearing/man.js', 'hearing/textures.js', 'hearing/timeline.js', 'hearing/faces.js', 'hearing/texpaths.js', 'hearing/README.md',
+  'hearing/figure.js', 'hearing/pplpaths.js', 'assets/models/man.glb',   // v4.5: люди из GLB + их текстуры/портреты и инструменты
+  ...readdirSync('assets/ppl').filter((f) => f.endsWith('.png')).map((f) => 'assets/ppl/' + f),
+  ...readdirSync('assets/ppl/out').filter((f) => /\.(jpg|png|webp)$/.test(f)).map((f) => 'assets/ppl/out/' + f),
+  ...readdirSync('assets/ppl/out/src').map((f) => 'assets/ppl/out/src/' + f),
+  'tools/face_delight.py', 'tools/neck_fix.py', 'tools/ppl_textures.py', 'tools/intro-phone.mjs', 'tools/freelook.mjs', 'tools/freelook-site.mjs', 'tools/intro-sheet.mjs', 'tools/figshots.mjs', 'tools/domq.mjs', 'tools/shadererr.mjs',
   ...readdirSync('assets/tex').filter((f) => f.endsWith('.jpg')).map((f) => 'assets/tex/' + f),   // PBR-текстуры комнаты, Poly Haven CC0
   'assets/h/robb_face.jpg', 'assets/h/lawyer_face.jpg', 'assets/h/opp_face.jpg',
   ...readdirSync('vendor/addons', { recursive: true }).filter((f) => f.endsWith('.js')).map((f) => 'vendor/addons/' + f),
@@ -36,6 +41,6 @@ for (const f of INCLUDE) {
   console.log('blob', f, (buf.length / 1024).toFixed(0) + ' KB');
 }
 const t = await api(`/repos/${OWNER}/${REPO}/git/trees`, 'POST', { base_tree: commit.tree.sha, tree });
-const c = await api(`/repos/${OWNER}/${REPO}/git/commits`, 'POST', { message: 'sources v4.4 (predim, back-nav, lobby) + HANDOFF', tree: t.sha, parents: [commit.sha] });
+const c = await api(`/repos/${OWNER}/${REPO}/git/commits`, 'POST', { message: 'sources v4.5 (hearing room fixes, free look) + HANDOFF', tree: t.sha, parents: [commit.sha] });
 await api(`/repos/${OWNER}/${REPO}/git/refs/heads/main`, 'PATCH', { sha: c.sha, force: false });
 console.log('залито файлов:', tree.length, 'всего', (total / 1024 / 1024).toFixed(2), 'MB → commit', c.sha.slice(0, 8));

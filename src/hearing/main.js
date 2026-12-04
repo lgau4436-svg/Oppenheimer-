@@ -3,17 +3,17 @@
 // window.__hearing (seek/play/freeze/debugCam), параметр ?t=СЕКУНДЫ для скриншотов (tools/hearing-shots.mjs).
 import { createHearingIntro } from './intro.js';
 
+const q = new URLSearchParams(location.search);
+const FREE = q.has('free');                                          // ?free=1 — как на сайте: после «нет» свободный обзор, тап — морг
 const H = createHearingIntro(document.getElementById('c'), {
   cap: document.getElementById('cap'),
   hint: document.getElementById('hint'),
-  interactive: true,
+  interactive: !FREE, freeLook: FREE, onClosed: FREE ? () => { document.getElementById('hint').textContent = 'onClosed → на сайте здесь пролог'; document.getElementById('hint').style.opacity = 1; } : undefined,
 });
-
-const q = new URLSearchParams(location.search);
 if (q.has('t')) {
   H.seek(parseFloat(q.get('t')) || 0); H.play();
   document.getElementById('start')?.remove();
-  if (q.has('free')) H.free(true);
+  if (q.has('free') && !FREE) H.free(true);
 }
 document.getElementById('start')?.addEventListener('click', () => {
   document.getElementById('start').remove();

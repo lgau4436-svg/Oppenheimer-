@@ -226,6 +226,8 @@ body.pro #hud, body.pro #progress, body.pro #hint-next { opacity: 0 !important; 
 /* 3D-вступление (комната допроса): тот же слой, что пролог, но выше него по порядку; субтитры — внизу, по-киношному */
 #hearing { position: fixed; inset: 0; width: 100%; height: 100%; display: block; z-index: 26; pointer-events: none; visibility: hidden; }
 #cap { position: fixed; left: 0; right: 0; bottom: 6vh; z-index: 26; text-align: center; font-family: Georgia, 'Times New Roman', serif; font-size: 17px; line-height: 1.4; color: #e8e2d4; opacity: 0; transition: opacity .4s; text-shadow: 0 1px 6px #000; pointer-events: none; letter-spacing: .02em; padding: 0 24px; }
+#hear-hint { position: fixed; left: 0; right: 0; bottom: 6vh; z-index: 26; text-align: center; font-size: 11px; letter-spacing: .22em; color: var(--dim); opacity: 0; transition: opacity .9s; pointer-events: none; animation: bob 2.6s ease-in-out infinite; }   /* v4.5: свободный обзор после «нет» */
+body.intro { touch-action: none; }   /* v4.5: пока идёт вступление, браузер не забирает вертикальное перетаскивание — им смотримся */
 body.intro #hud, body.intro #progress, body.intro #hint-next { opacity: 0 !important; pointer-events: none; transition: opacity 1s; }
 
 /* расчёты: формулы пишутся мелом на панели, как на доске */
