@@ -251,10 +251,16 @@ dust.material.vertexColors = true;   // частица, попавшая на д
 scene.add(dust);
 
 // пыль прямо у камеры: после вспышки её тянет к дыре — она уносится вперёд и ускоряется, чем ближе мы
-const NEAR_N = 120, nearArr = new Float32Array(NEAR_N * 3), nearSpd = new Float32Array(NEAR_N);
-for (let i = 0; i < NEAR_N; i++) { nearArr[i * 3] = (Math.random() - 0.5) * 90; nearArr[i * 3 + 1] = (Math.random() - 0.5) * 50; nearArr[i * 3 + 2] = -3 - Math.random() * 117; nearSpd[i] = 0.6 + Math.random() * 0.8; }
-const nearGeo = new THREE.BufferGeometry(); nearGeo.setAttribute('position', new THREE.BufferAttribute(nearArr, 3));
-const nearMat = new THREE.PointsMaterial({ size: 1.4, map: TEX_SOFT, color: 0xd8d0c4, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true, fog: false });
+// v4.3: пылинка не ближе NEAR_MIN к камере — иначе мягкий спрайт (экранный диаметр = size/d) разрастается в серый «шар» в пол-экрана
+// (его видео sun_leak.mp4: шар ровно в центре кадра — это «спрятанная» за дырой пылинка рождалась на оси камеры ЗА спиной и проходила сквозь камеру).
+// Та же коробка ±45×±50, что и раньше (попадает в кадр ~10 пылинок — как в одобренном v4.2), у камеры гаснет, поверх комплекса дыры — чёрная (аддитивно невидима).
+const NEAR_N = 120, NEAR_MIN = 10, nearArr = new Float32Array(NEAR_N * 3), nearSpd = new Float32Array(NEAR_N), nearCol = new Float32Array(NEAR_N * 3).fill(1);
+const nearSpawn = (i, zMin, zMax) => {
+  nearArr[i * 3] = (Math.random() - 0.5) * 90; nearArr[i * 3 + 1] = (Math.random() - 0.5) * 50; nearArr[i * 3 + 2] = -(zMin + Math.random() * (zMax - zMin));
+};
+for (let i = 0; i < NEAR_N; i++) { nearSpawn(i, NEAR_MIN, 120); nearSpd[i] = 0.6 + Math.random() * 0.8; }
+const nearGeo = new THREE.BufferGeometry(); nearGeo.setAttribute('position', new THREE.BufferAttribute(nearArr, 3)); nearGeo.setAttribute('color', new THREE.BufferAttribute(nearCol, 3));
+const nearMat = new THREE.PointsMaterial({ size: 1.4, map: TEX_SOFT, color: 0xd8d0c4, vertexColors: true, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true, fog: false });
 const dustNear = new THREE.Points(nearGeo, nearMat); dustNear.frustumCulled = false; dustNear.visible = false;
 const SH_C = new THREE.Vector2(), DISC_AX = new THREE.Vector2(), DUST_V = new THREE.Vector3(), DUST_A = new THREE.Vector3();   // комплекс дыры в NDC: центр и ось диска — пыль перед ним прячем
 const DISC_E1 = new THREE.Vector3().crossVectors(DN0, new THREE.Vector3(0, 0, 1)).normalize();   // большая ось диска на экране
@@ -747,15 +753,22 @@ function loop(now) {
   const onHole = (x, y) => { const px = (x - SH_C.x) * asp, py = y - SH_C.y; const u = (px * DISC_AX.x + py * DISC_AX.y) / (kRs * 11.0), v = (py * DISC_AX.x - px * DISC_AX.y) / (kRs * 3.9); return u * u + v * v < 1.0; };
   if (dustNear.visible) {
     const pull = THREE.MathUtils.clamp((900 - camera.position.distanceTo(BH_POS)) / 600, 0.15, 1.4);
+    const kRs3 = kRs * 3.9;                                            // поперечная полуось эллипса дыры, NDC
     for (let i = 0; i < NEAR_N; i++) {
       nearArr[i * 3 + 2] -= dt * nearSpd[i] * (2 + 9 * pull);
-      if (nearArr[i * 3 + 2] < -120) { nearArr[i * 3 + 2] = -3 - Math.random() * 6; nearArr[i * 3] = (Math.random() - 0.5) * 90; nearArr[i * 3 + 1] = (Math.random() - 0.5) * 50; }
-      else if (cull && nearArr[i * 3 + 2] < 0) {
+      if (nearArr[i * 3 + 2] < -120) nearSpawn(i, NEAR_MIN, 22);      // долетела — рождается снова у камеры (в конусе, не ближе NEAR_MIN)
+      const d = -nearArr[i * 3 + 2];
+      let on = d > 1 ? THREE.MathUtils.smoothstep(d, NEAR_MIN * 0.75, NEAR_MIN * 2.2) : 0;   // у камеры и за спиной — невидима: ни «выныривания», ни шара
+      if (cull && d > 0) {
         DUST_V.set(nearArr[i * 3], nearArr[i * 3 + 1], nearArr[i * 3 + 2]).applyQuaternion(camera.quaternion).add(camera.position).project(camera);
-        if (onHole(DUST_V.x, DUST_V.y)) { nearArr[i * 3 + 2] = 30; nearArr[i * 3] = 0; nearArr[i * 3 + 1] = 0; }
+        // экранная проекция пылинки — диск диаметром size/d NDC (three: gl_PointSize = size·H/2d); гаснем, если он задевает эллипс дыры хотя бы краем
+        const px = (DUST_V.x - SH_C.x) * asp, py = DUST_V.y - SH_C.y;
+        const u = (px * DISC_AX.x + py * DISC_AX.y) / (kRs * 11.0), v = (py * DISC_AX.x - px * DISC_AX.y) / kRs3;
+        if (Math.hypot(u, v) < 1.12 + 0.7 / (d * kRs3)) on = 0;
       }
+      nearCol[i * 3] = nearCol[i * 3 + 1] = nearCol[i * 3 + 2] = on;
     }
-    nearGeo.attributes.position.needsUpdate = true;
+    nearGeo.attributes.position.needsUpdate = true; nearGeo.attributes.color.needsUpdate = true;
     dustNear.position.copy(camera.position); dustNear.quaternion.copy(camera.quaternion);
   }
   // «мел» (700 пылинок у доски, часть — у камеры): попавшие на диск — чёрные, проверяем каждый 4-й кадр
@@ -763,9 +776,9 @@ function loop(now) {
     let changed = false;
     for (let i = 0; i < DUST_N; i++) {
       DUST_V.set(dpos[i * 3], dpos[i * 3 + 1], dpos[i * 3 + 2]).applyMatrix4(camera.matrixWorldInverse);
-      let on = 1;
-      if (DUST_V.z < 0) { DUST_V.applyMatrix4(camera.projectionMatrix); if (onHole(DUST_V.x, DUST_V.y)) on = 0; }
-      if (dustCol[i * 3] !== on) { dustCol[i * 3] = dustCol[i * 3 + 1] = dustCol[i * 3 + 2] = on; changed = true; if (!on) dustCulled = true; }
+      let on = THREE.MathUtils.clamp((-DUST_V.z - 1.0) / 1.5, 0.0, 1.0);   // v4.3: ближе 2.5 единиц к камере — гаснем (спрайт растёт в серый шар)
+      if (on > 0 && DUST_V.z < 0) { DUST_V.applyMatrix4(camera.projectionMatrix); if (onHole(DUST_V.x, DUST_V.y)) on = 0; }
+      if (Math.abs(dustCol[i * 3] - on) > 0.02 || (!on && dustCol[i * 3] !== 0)) { dustCol[i * 3] = dustCol[i * 3 + 1] = dustCol[i * 3 + 2] = on; changed = true; if (!on) dustCulled = true; }
     }
     if (changed) dustGeo.attributes.color.needsUpdate = true;
   } else if (!cull && dustCulled) { dustCulled = false; dustCol.fill(1); dustGeo.attributes.color.needsUpdate = true; }
@@ -1066,4 +1079,5 @@ window.__sky = {
   setDisk: (v) => { holeDisk = v; sunDim = false; },
   bhModel, loadBHModel, camR: CAMR, ringed, saturn, POSE,
   eyeView, coverOrigin, openPupil,
+  dustNear, dust,            // отладка пыли (tools/dustq.mjs): geometry.attributes.position/color
 };

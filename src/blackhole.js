@@ -232,7 +232,7 @@ export function createBlackHole(renderer, scene, opts) {
     uTexMix: { value: 0 },
     uBeam: { value: opts.beam ?? 1.6 },
     uSkipNear: { value: 0 },
-    uSpin: { value: 0.65 },
+    uSpin: { value: 2.2 },
   };
   const mat = new THREE.ShaderMaterial({ uniforms, vertexShader: VERT, fragmentShader: FRAG, depthTest: false, depthWrite: false });
   const bhScene = new THREE.Scene();

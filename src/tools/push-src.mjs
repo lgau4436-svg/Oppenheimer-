@@ -36,6 +36,6 @@ for (const f of INCLUDE) {
   console.log('blob', f, (buf.length / 1024).toFixed(0) + ' KB');
 }
 const t = await api(`/repos/${OWNER}/${REPO}/git/trees`, 'POST', { base_tree: commit.tree.sha, tree });
-const c = await api(`/repos/${OWNER}/${REPO}/git/commits`, 'POST', { message: 'sources v4.1 (BH ambient) + HANDOFF', tree: t.sha, parents: [commit.sha] });
+const c = await api(`/repos/${OWNER}/${REPO}/git/commits`, 'POST', { message: 'sources v4.3 (disc knots, near dust) + HANDOFF', tree: t.sha, parents: [commit.sha] });
 await api(`/repos/${OWNER}/${REPO}/git/refs/heads/main`, 'PATCH', { sha: c.sha, force: false });
 console.log('залито файлов:', tree.length, 'всего', (total / 1024 / 1024).toFixed(2), 'MB → commit', c.sha.slice(0, 8));

@@ -30,6 +30,14 @@ float diskStreak(float r, float t, float phi) {
   float clump = fbm(vec2(lr * 7.0 + warp * 1.2, a * 6.0 + warp * 0.8), 6.0);
   float clump2 = fbm(vec2(lr * 11.0 - warp2, a2 * 9.0 + warp2 * 0.6), 9.0);
   float hot = pow(clump, 2.0) * 1.6 + pow(clump2, 2.0) * 1.1;    // 0..~1.3
+  // v4.3: УЗЛЫ — компактные раскалённые сгустки плазмы (3 и 5 клеток на оборот, ~4 радиальные полосы), летят потоком: по ним глаз и видит вращение.
+  // Клетки целые на оборот → без шва; резкий порог → «комок», а не дымка; тот же w(r), что и у нитей — узлы не «съезжают» по отношению к потоку
+  float kn = fbm(vec2(lr * 3.1 + warp * 0.5, a * 3.0 + warp * 0.25), 3.0);
+  float kn2 = fbm(vec2(lr * 4.7 - warp2 * 0.5, a2 * 5.0 + warp2 * 0.3), 5.0);
+  float knots = smoothstep(0.56, 0.86, kn) + 0.8 * smoothstep(0.60, 0.90, kn2);   // 0..1.8
+  hot += 0.6 * knots;
+  // v4.3: ПРОРЕЗИ — тёмные клинья (6 на оборот, слой 2), режут кольца поперёк: их ход по диску виден с любого расстояния
+  float gap = smoothstep(0.66, 0.80, vnoise(vec2(lr * 2.3 + warp * 0.4, a2 * 6.0 + warp), 6.0));
   // razor-thin нити: частые по радиусу, долгие по углу; вспыхивают там, где прошёл сгусток
   float g1 = vnoise(vec2(lr * 110.0 + warp * 0.9 + warp2 * 0.3, a * 2.0 + warp * 0.25), 2.0);
   float g1b = vnoise(vec2(lr * 140.0 - warp * 0.7 + warp2 * 0.4, a2 * 3.0 + warp * 0.2), 3.0);
@@ -38,12 +46,12 @@ float diskStreak(float r, float t, float phi) {
   float lanes = fbm(vec2(lr * 6.0 + warp * 0.8, a * 3.0 + warp2), 3.0);                      // тёмные пылевые полосы
   float lanes2 = fbm(vec2(lr * 14.0 - warp * 0.6, a2 * 4.0 + warp), 4.0);
   float th1 = pow(g1, 3.2) * (0.45 + 1.1 * hot), th1b = pow(g1b, 3.6) * (0.4 + 1.0 * hot), th2 = pow(g2, 2.4) * (0.5 + hot), edd = g3 * g3 * (0.4 + hot);
-  float proc = 0.5 * th1 + 0.35 * th1b + 0.3 * th2 + 0.3 * edd;
+  float proc = 0.5 * th1 + 0.35 * th1b + 0.3 * th2 + 0.3 * edd + 0.45 * knots * (0.6 + 0.4 * g3);   // узел — плотное яркое тело, не только подсветка нитей
   float dust = clamp(smoothstep(0.42, 0.62, lanes) * 0.9 + smoothstep(0.5, 0.7, lanes2) * 0.6, 0.0, 0.95);   // чёткие тёмные пылевые полосы
-  proc *= (1.0 - dust);
+  proc *= (1.0 - dust) * (1.0 - 0.85 * gap);
   vec4 ts = texture2D(uTexDisc, vec2(abs(fract(a * 2.0) * 2.0 - 1.0), 0.04 + fract(t * 3.0) * 0.92));   // три повторa по радиусу
   float st = smoothstep(0.05, 0.42, dot(ts.rgb, vec3(0.3, 0.59, 0.11))) * (0.6 + 0.4 * ts.a);
-  st = st * (0.55 + 0.45 * lanes) * (0.5 + 0.5 * g1) * (1.0 - 0.8 * dust) * (0.5 + 0.9 * hot);
+  st = st * (0.55 + 0.45 * lanes) * (0.5 + 0.5 * g1) * (1.0 - 0.8 * dust) * (1.0 - 0.85 * gap) * (0.5 + 0.9 * hot) * (0.6 + 0.7 * knots);
   return mix(proc, 0.5 * st + 0.5 * proc, uTexMix) * 1.6;
 }
 // цвет диска: градиент, доплер-побеление, изнанка тусклее, гравитационное покраснение — одинаково для меша и трассировки
@@ -170,7 +178,7 @@ export function loadBHModel(url, opts) {
         const U = {
           uC: { value: opts.pos.clone() }, uN: { value: N }, uCamPos: { value: new THREE.Vector3(0, 0, 1e4) },
           uDisk: { value: 1 }, uHole: { value: 0 }, uFlare: { value: 0 }, uRIn: { value: opts.rIn }, uROut: { value: opts.rOut }, uRs: { value: opts.rs },
-          uBeam: { value: opts.beam ?? 1.6 }, uTime: { value: 0 }, uTrans: { value: 0 }, uSpin: { value: 0.65 }, uTexDisc: { value: discTex }, uTexMix: { value: discTex ? 1 : 0 },
+          uBeam: { value: opts.beam ?? 1.6 }, uTime: { value: 0 }, uTrans: { value: 0 }, uSpin: { value: 2.2 }, uTexDisc: { value: discTex }, uTexMix: { value: discTex ? 1 : 0 },
           uE1: { value: new THREE.Vector3().crossVectors(N, new THREE.Vector3(0, 0, 1)).normalize() }, uE2: { value: new THREE.Vector3() },
         };
         U.uE2.value.crossVectors(N, U.uE1.value);
