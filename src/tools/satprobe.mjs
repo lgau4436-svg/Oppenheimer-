@@ -10,7 +10,7 @@ await page.waitForFunction(() => window.__sky && window.__sky.bh, null, { timeou
 await page.evaluate(() => document.getElementById('gate')?.remove());
 await page.waitForFunction(() => window.__sky.bhModel.state === 'ready', null, { timeout: 90000 });
 await page.evaluate((c) => { window.__sky.setHole(1); window.__sky.setDisk(1); window.__sky.go(c); }, Number(ch));
-await page.waitForTimeout(7000);
+await page.waitForTimeout(40000);
 const r = await page.evaluate(() => {
   const S = window.__sky, cam = S.camera, out = {};
   cam.updateMatrixWorld(); 
@@ -24,7 +24,7 @@ const r = await page.evaluate(() => {
   out.shadowTop = proj(H.clone().addScaledVector(up, 2.6 * rs)); out.shadowBot = proj(H.clone().addScaledVector(up, -2.6 * rs));
   out.shadowL = proj(H.clone().addScaledVector(right, -2.6 * rs)); out.shadowR = proj(H.clone().addScaledVector(right, 2.6 * rs));
   out.camDist = +(cam.position.distanceTo(H) / rs).toFixed(1); out.fov = cam.fov;
-  out.satScale = S.saturn.children[0].scale.toArray(); out.satR = S.saturn.children[0].geometry.parameters.radius;
+  out.satR = S.saturn.children[0].geometry.parameters.radius; out.ring = S.saturn.children[1].children[0].geometry.parameters;
   return out;
 });
 console.log(JSON.stringify(r));

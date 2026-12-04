@@ -1,0 +1,17 @@
+import { chromium } from 'playwright';
+const [,, ch = '9', out = 'tools/v3/p2.jpg'] = process.argv;
+const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+page.on('pageerror', (e) => console.log('PAGEERROR', e.message.slice(0, 300)));
+await page.goto('http://127.0.0.1:8000/?v=' + Date.now(), { waitUntil: 'load' });
+await page.waitForFunction(() => window.__sky && window.__sky.bh, null, { timeout: 60000 });
+await page.evaluate(() => document.getElementById('gate')?.remove());
+await page.waitForFunction(() => window.__sky.bhModel.state === 'ready', null, { timeout: 90000 });
+await page.evaluate((c) => { window.__sky.setHole(1); window.__sky.setDisk(1); window.__sky.go(c); }, Number(ch));
+await page.waitForTimeout(40000);
+const info = await page.evaluate(() => { const S = window.__sky, U = S.bh.uniforms; return { uHole: U.uHole.value, uDisk: U.uDisk.value, k: S.bhModel.api.scale, R0: S.bhModel.api.sphereR0, quality: S.bh.quality, steps: U.uSteps.value, model: S.bhModel.url }; });
+console.log(JSON.stringify(info));
+await page.evaluate(() => { window.__sky.bhModel.api.group.visible = false; });
+await page.waitForTimeout(4000);
+await page.screenshot({ path: out, type: 'jpeg', quality: 85 });
+await browser.close();

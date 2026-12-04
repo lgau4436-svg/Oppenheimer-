@@ -3,7 +3,7 @@
 <script type="module">
 // Тест чёрной дыры из GLB пользователя: materials (self-lit textures), bloom, звёзды, кадр «как в сайте».
 // ?u=/assets/models/bh/bh_hi.glb&v=edge|q34|top|close&d=4.5&e=1.0&b=1.2&rot=0&w=1280&h=720
-import * as THREE from 'three';
+import * as THREE from 'three'; window.__three = THREE;
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';

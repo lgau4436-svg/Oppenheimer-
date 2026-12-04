@@ -107,8 +107,9 @@ function makeStars(n, size) {
   const m = new THREE.PointsMaterial({ size, map: TEX_STAR, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true });
   const p = new THREE.Points(g, m);
   p.frustumCulled = false;
-  scene.add(p);
+  scene.add(p); FG_SKY.push(p); p.userData.o = 1;     // ближние звёзды стоят ПЕРЕД дырой — у дыры их гасим (иначе звёзды внутри тени)
 }
+const FG_SKY = [];                                      // всё, что рисуется поверх трассировщика: звёзды, туманности — гасится с holeOn
 makeStars(2200, 0.42);
 makeStars(900, 0.7);
 makeStars(180, 0.95);
@@ -125,7 +126,7 @@ for (const n of NEBULAE) {
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: texGlow(...n.c), transparent: true, opacity: n.o, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
   sp.position.set(...n.p);
   sp.scale.set(n.s, n.s, 1);
-  scene.add(sp);
+  scene.add(sp); FG_SKY.push(sp); sp.userData.o = n.o;
 }
 
 /* ───────────────────────── солнце (до Тринити) ───────────────────────── */
@@ -221,7 +222,7 @@ function makePlanet({ radius, color, rough = 0.85, metal = 0.05, atmo, atmoPower
 }
 const ringed = { visible: false, position: new THREE.Vector3(), rotation: new THREE.Euler(), scale: new THREE.Vector3(1, 1, 1) };   // старый процедурный «Сатурн» заменён миниатюрным 3D (saturn.js)
 // Сатурн: радиус 0.155 Rs (диаметр ≈ 1/17 диаметра тени ≈ 5.2 Rs), кольца до 2.36 R — см. saturn.js. Свет — PointLight из центра дыры (#ffe8c2, без спада).
-const SAT_R = 0.155 * BH_RS;
+const SAT_R = 0.31 * BH_RS;                                 // диаметр ≈ 1/8 тени (в 2 раза больше — читается как Сатурн)
 const saturn = makeSaturn({ radius: SAT_R, lightPos: BH_POS });
 saturn.visible = false; saturn.renderOrder = -889;
 scene.add(saturn);
@@ -314,27 +315,35 @@ const DN = new THREE.Vector3(0, 1, 0.22).normalize();
 const CAMR = { R: 330, off: 55 };   // расстояние/высота камеры у дыры в главах (отладка: __sky.camR)
 // поза дыры в каждой главе после вспышки: R — дистанция (Rs), off — высота над диском (Rs), roll — крен (рад), side — сдвиг дыры вправо (доля).
 // Каждая глава — свой ракурс: сверху/сбоку/издалека, крен в обе стороны — дыра «меняет позу» между главами (просьба пользователя).
-// Крен всегда диагональный ~40–45° (0.70–0.82 рад), диск режет кадр снизу-слева направо-вверх — и НИКОГДА не сбрасывается.
-// Разные позы — за счёт высоты (off), дистанции (R) и азимута; дыра всегда огромна (R 270–360).
+// Крен всегда диагональный «/» ~25–35°: слева крыло диска уходит вниз-влево, справа — вверх-вправо (знак отрицательный:
+// camera.rotateZ(+) даёт на экране «\»). Между главами НЕ сбрасывается. Позы различаются высотой (off), дистанцией (R), азимутом.
 const POSE = {
-  6:  { R: 300, off: 115, roll: 0.78, side: 1.0 },   // «Благодарность» — сверху, диск почти лицом
-  7:  { R: 320, off:  55, roll: 0.75, side: 1.0 },   // кровь — классика, сбоку
-  8:  { R: 350, off:  24, roll: 0.72, side: 0.9 },   // Ливерпуль — почти в плоскости, диск тонкий
-  9:  { R: 280, off: 140, roll: 0.82, side: 1.0 },   // грех — сверху вниз
-  10: { R: 340, off:  75, roll: 0.70, side: 0.9 },   // зло
-  11: { R: 310, off:  32, roll: 0.76, side: 1.0 },   // слушание — низко, диск режет кадр
-  12: { R: 360, off:  95, roll: 0.80, side: 0.8 },   // Ферми — чуть дальше
-  13: { R: 290, off:  60, roll: 0.74, side: 0.9 },   // молчание — снова близко
+  6:  { R: 300, off: 115, roll: -0.60, side: 1.0 },  // «Благодарность» — сверху, диск почти лицом
+  7:  { R: 320, off:  55, roll: -0.55, side: 1.0 },  // кровь — классика, сбоку
+  8:  { R: 350, off:  24, roll: -0.52, side: 0.9 },  // Ливерпуль — почти в плоскости, диск тонкий
+  9:  { R: 280, off: 140, roll: -0.62, side: 1.0 },  // грех — сверху вниз
+  10: { R: 340, off:  75, roll: -0.50, side: 0.9 },  // зло
+  11: { R: 310, off:  32, roll: -0.58, side: 1.0 },  // слушание — низко, диск режет кадр
+  12: { R: 360, off:  95, roll: -0.61, side: 0.8 },  // Ферми — чуть дальше
+  13: { R: 290, off:  60, roll: -0.56, side: 0.9 },  // молчание — снова близко
+  5:  { R: 330, off:  60, roll: -0.55, side: 1.0 },  // «Вспышка» — дыра возникает уже огромной (правка пользователя: «маленький глаз»)
 };
-const ROLL_HOLE = 0.75;   // диагональ ~43° — с главы «Вспышка» и до конца
+const ROLL_HOLE = -0.55;   // диагональ «/» ~31° — с главы «Вспышка» и до конца
 const planeY = (az, R, off) => BH_POS.y + (off - DN.z * R * Math.cos(az)) / DN.y;   // y камеры, дающий отступ off от плоскости диска
 const HOLE_R = 460;                                                                   // 16 радиусов Шварцшильда
 // камера у дыры: стоим почти в плоскости диска (off — высота над ней), смотрим мимо центра — дыра не по центру кадра
-function holeCam(a, R, off, holeSide, narrow, sideK = 1) {
+// holeCam: камера на дистанции R (высота off над диском) под азимутом a; дыра встаёт в заданную ТОЧКУ ЭКРАНА (NDC hx, hy) с учётом крена roll:
+// крен поворачивает экранный сдвиг, поэтому look-смещение считается в повернутой рамке (иначе дыра «уезжает» вбок).
+const HOLE_NDC = { phone: [0.27, 0.42], desk: [0.42, 0.12] };   // телефон: верхне-правый/верхний центр над карточкой; компьютер: справа
+function holeCam(a, R, off, holeSide, narrow, sideK = 1, rollT = 0) {
+  if (narrow) R = 340 + (R - 320) * 0.25;                       // телефон: дистанция ≈ 12 Rs → тень ≈ 66% ширины, целиком в кадре
   const pos = new THREE.Vector3(BH_POS.x + Math.sin(a) * R, planeY(a, R, off), BH_POS.z + Math.cos(a) * R);
   const right = new THREE.Vector3(Math.cos(a), 0, -Math.sin(a));
-  // компьютер: дыра справа, текст слева. Телефон: дыра в верхне-левом квадранте, нависает над карточкой (текст снизу)
-  const look = BH_POS.clone().addScaledVector(right, narrow ? 26 : -holeSide * 110 * sideK).add(new THREE.Vector3(0, narrow ? -150 : -30, 0));   // телефон: дыра выше (над карточкой) и левее
+  const halfH = R * Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)), halfW = halfH * innerWidth / innerHeight;
+  const hx = (narrow ? HOLE_NDC.phone[0] : HOLE_NDC.desk[0] * sideK + 0.12 * (1 - sideK)), hy = narrow ? HOLE_NDC.phone[1] : HOLE_NDC.desk[1];
+  const X = hx * halfW, Y = hy * halfH, c = Math.cos(rollT), sn = Math.sin(rollT);
+  const ox = X * c - Y * sn, oy = X * sn + Y * c;              // смещение дыры в непокренённой рамке камеры
+  const look = BH_POS.clone().addScaledVector(right, -ox).add(new THREE.Vector3(0, -oy, 0));   // смотрим в точку «напротив» дыры   // телефон: дыра выше (над карточкой) и левее
   const fwd = BH_POS.clone().sub(pos).normalize();
   const cpos = pos.clone().addScaledVector(fwd, 60).addScaledVector(right, narrow ? 0 : holeSide * 18).add(new THREE.Vector3(0, 3, 0));
   return { pos, look, cpos };
@@ -342,7 +351,11 @@ function holeCam(a, R, off, holeSide, narrow, sideK = 1) {
 function chapterTargets(i) {
   const ch = chapters[i], z = CH_Z(i);
   const narrow = innerWidth < 900;
-  if (ch.kind === 'flash') return { pos: new THREE.Vector3(0, 0, z + 30), look: new THREE.Vector3(0, BH_POS.y - (narrow ? 220 : 150), BH_POS.z) };
+  if (ch.kind === 'flash') {
+    // дыра возникает уже колоссальной: камера сразу у неё (как в следующих главах), перелёт из созвездия прячется за белым
+    const P = POSE[5], az = -0.95;
+    return { ...holeCam(az, P.R, P.off, 1, narrow, P.side, P.roll), az, R: P.R, off: P.off, holeSide: 1, roll: P.roll, side: P.side };
+  }
   if (ch.kind === 'epilogue') {
     // рядом с дырой, почти в плоскости диска — диск нависает; дыра чуть выше центра, под ним текст
     const D = 330, az = 0.75;
@@ -353,7 +366,7 @@ function chapterTargets(i) {
     const P = POSE[i] || { R: CAMR.R, off: CAMR.off, roll: ROLL_HOLE, side: 1 };
     const az = -0.6 + (i - FLASH_I - 1) * 0.35;
     const holeSide = 1;                                             // дыра справа, текст — слева (просьба пользователя)
-    return { ...holeCam(az, P.R, P.off, holeSide, narrow, P.side), az, R: P.R, off: P.off, holeSide, roll: P.roll, side: P.side };
+    return { ...holeCam(az, P.R, P.off, holeSide, narrow, P.side, P.roll), az, R: P.R, off: P.off, holeSide, roll: P.roll, side: P.side };
   }
   const g = constGroups[i].group.position;
   if (narrow) return { pos: new THREE.Vector3(0, -2, z + 55), look: new THREE.Vector3(g.x * 0.5, g.y - 18, g.z) };
@@ -546,8 +559,8 @@ function enterChapter(i) {
   const t = chapterTargets(i);
   tPos.copy(t.pos); tLook.copy(t.look); bPos.copy(t.pos); bLook.copy(t.look);
   finD = t.D || 330; finDist = finD; finT = 0; finAz = t.az ?? 0.75;
-  orbit = (t.az != null && ch.kind === 'normal') ? { az: t.az, R: t.R, off: t.off, holeSide: t.holeSide, roll: t.roll ?? ROLL_HOLE, sideK: t.side ?? 1 } : null; orbitT = 0;
-  if (t.cpos) { const g = constGroups[i].group; g.position.copy(t.cpos); g.lookAt(t.pos); }
+  orbit = (t.az != null && (ch.kind === 'normal' || ch.kind === 'flash')) ? { az: t.az, R: t.R, off: t.off, holeSide: t.holeSide, roll: t.roll ?? ROLL_HOLE, sideK: t.side ?? 1 } : null; orbitT = 0;
+  if (t.cpos && constGroups[i]) { const g = constGroups[i].group; g.position.copy(t.cpos); g.lookAt(t.pos); }
   for (const k in constGroups) {
     const g = constGroups[k];
     g.tLine = +k === i ? 0.55 : 0;
@@ -617,15 +630,22 @@ function loop(now) {
     finT += dt;
     const a = finAz + Math.sin(finT * 0.03) * 0.3;
     tPos.set(BH_POS.x + Math.sin(a) * finDist, planeY(a, finDist, 14 + Math.sin(finT * 0.05) * 8), BH_POS.z + Math.cos(a) * finDist);
-  } else if (orbit && chapters[current] && chapters[current].kind === 'normal') {
+  } else if (orbit && chapters[current] && (chapters[current].kind === 'normal' || chapters[current].kind === 'flash')) {
     // летим вдоль дыры: камера непрерывно обходит её, диск течёт мимо, созвездие летит рядом с нами
     orbitT += dt;
     const narrow = innerWidth < 900;
     const a = orbit.az + orbitT * 0.07;
-    const c = holeCam(a, orbit.R, orbit.off + Math.sin(orbitT * 0.12) * 8, orbit.holeSide, narrow, orbit.sideK);
+    const c = holeCam(a, orbit.R, orbit.off + Math.sin(orbitT * 0.12) * 8, orbit.holeSide, narrow, orbit.sideK, orbit.roll);
     tPos.copy(c.pos); tLook.copy(c.look);
     tPos.x += Math.sin(tAcc * 0.05) * 2.0; tPos.y += Math.sin(tAcc * 0.037) * 1.2;
-    const g = constGroups[current]; if (g) { g.group.position.copy(c.cpos); g.group.lookAt(c.pos); }
+    const g = constGroups[current];
+    if (g) {
+      // созвездие — в свободном углу кадра (NDC), не поверх тени: телефон — верхний левый угол над Сатурном, компьютер — над панелью слева
+      camera.updateMatrixWorld();
+      SAT_T.set(narrow ? -0.62 : -0.52, narrow ? 0.80 : 0.66, 0.5).unproject(camera); SAT_DIR.copy(SAT_T).sub(camera.position).normalize();
+      const cd = narrow ? 150 : 260;                                     // ближе дыры — летит рядом с камерой
+      g.group.position.copy(camera.position).addScaledVector(SAT_DIR, cd); g.group.lookAt(c.pos);
+    }
   } else if (chapters[current] && chapters[current].kind === 'normal') {
     tPos.x += Math.sin(tAcc * 0.05) * 2.0; tPos.y += Math.sin(tAcc * 0.037) * 1.2;   // небо живое, не плакат
   }
@@ -695,18 +715,24 @@ function loop(now) {
 
   try { bh.render(camera, tAcc); } catch (e) { bh.disable(); console.error(e); }
   if (bhModel.api) bhModel.api.update(camera, tAcc, { disk: holeDisk, hole: holeOn, flare: bh.uniforms.uFlare.value });
+  // у дыры небо целиком считает трассировка (со своими звёздами и линзированием): ближние 3D-звёзды/туманности гасим —
+  // иначе они рисуются поверх чёрной тени («звёзды внутри дыры») и серой вуалью ложатся на диск
+  for (const o of FG_SKY) { o.visible = holeOn < 0.985; if (o.visible) o.material.opacity = o.userData.o * (1 - holeOn); }
   // Миниатюрный 3D-Сатурн для масштаба: «крошечная планета с кольцами» на 10 часов относительно дыры, сразу за верхней
   // линзированной дугой (экранная привязка — он всегда там, откуда ни смотри). Диаметр ≈ 1/17 тени. Светит в него только диск дыры.
-  const nearHole = current >= FLASH_I && chapters[current] && chapters[current].kind !== 'flash' && chapters[current].kind !== 'epilogue';
+  const nearHole = current >= FLASH_I && chapters[current] && chapters[current].kind !== 'epilogue';
   saturn.visible = nearHole && holeOn > 0.5;
   if (saturn.visible) {
     SAT_UP.set(0, 1, 0).applyQuaternion(camera.quaternion); SAT_RIGHT.set(1, 0, 0).applyQuaternion(camera.quaternion);
     // «10 часов» относительно дыры, на 0.78 полувысоты кадра на глубине дыры — сразу за верхней линзированной дугой, всегда в кадре
-    // экранная привязка: NDC дыры → Сатурн на «10–11 часов» от неё (в NDC), глубина — как у дыры (unproject на луч через дыру)
+    // экранная привязка: NDC дыры → Сатурн на «9:30» от неё, отступ в радиусах тени (за внешним свечением линзированной дуги),
+    // глубина — как у дыры (unproject на луч). Радиус тени в NDC: asin(2.6 Rs / дистанция).
     camera.updateMatrixWorld();
     SAT_T.copy(BH_POS).project(camera);                                   // NDC дыры
     const narrow = innerWidth < 900;
-    const sx = SAT_T.x - (narrow ? 0.30 : 0.42), sy = Math.min(SAT_T.y + (narrow ? 0.33 : 0.62), 0.86);
+    const shY = Math.tan(Math.asin(Math.min(0.95, 2.6 * BH_RS / camera.position.distanceTo(BH_POS)))) / Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
+    const shX = shY * innerHeight / innerWidth;
+    const sx = SAT_T.x - (narrow ? 1.5 : 1.8) * shX, sy = SAT_T.y + (narrow ? 0.42 : 0.32) * shY;
     SAT_T.set(sx, sy, SAT_T.z).unproject(camera);                        // точка на луче (дальняя)
     SAT_DIR.copy(SAT_T).sub(camera.position).normalize();
     SAT_UP.copy(BH_POS).sub(camera.position);                             // глубина дыры вдоль луча

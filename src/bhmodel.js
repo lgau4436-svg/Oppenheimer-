@@ -41,13 +41,13 @@ vec3 diskTint(float t, float doppler, float gred, out float body) {
   // палитра спецификации: #fff6e5/#ffffff у края тени → #ff9e2c → #c84b0a → #4a1504 наружу
   float hot = pow(1.0 - t, 1.6);
   vec3 cCore = vec3(1.0, 0.965, 0.90), cAmber = vec3(1.0, 0.62, 0.17), cRust = vec3(0.784, 0.294, 0.039), cDark = vec3(0.29, 0.082, 0.016);
-  vec3 col = mix(cAmber, cCore, smoothstep(0.0, 0.55, hot));
-  col = mix(col, cRust, smoothstep(0.42, 0.82, t));
-  col = mix(col, cDark, smoothstep(0.78, 1.0, t));
+  vec3 col = mix(cAmber, cCore, smoothstep(0.58, 1.0, hot));     // белый — только у самого края тени (t < 0.25)
+  col = mix(col, cRust, smoothstep(0.30, 0.72, t));
+  col = mix(col, cDark, smoothstep(0.72, 1.0, t));
   // доплер: подходящая сторона (doppler > 1) выгорает в белое, уходящая — уходит в ржавчину
   col = mix(col, vec3(1.0), clamp((doppler - 1.0) * 2.2, 0.0, 0.85));
   col = mix(col, cRust, clamp((1.0 - doppler) * 1.6, 0.0, 0.7));
-  body = (0.75 + 1.1 * hot) * gred;
+  body = (0.6 + 0.9 * hot) * gred;
   return col;
 }
 `;
@@ -71,10 +71,16 @@ void main() {
   float rs = length(d) / uRs;
   if (rs < 3.0) discard;                                           // внутри тени и фотонного кольца меш ничего не добавляет
   float t = clamp((rs - uRIn) / (uROut - uRIn), 0.0, 1.0);
-  float dens = smoothstep(0.0, 0.04, t) * (1.0 - smoothstep(0.60, 1.0, t));
-  vec3 v = normalize(vW - uCamPos);
   float phi = atan(dot(d, uE2), dot(d, uE1));
   float streak = diskStreak(rs, t, phi);
+  // внешний край — как в трассировке: тает и рвётся на wisps, без замкнутой кромки
+  float lr = log(rs);
+  float wisp = fbm(vec2(lr * 9.0 + phi * 0.8, phi * 2.0), 4.0), wisp2 = vnoise(vec2(lr * 30.0 - phi * 1.5, phi * 5.0), 6.0);
+  float outer = smoothstep(0.42, 1.0, t);
+  float dens = smoothstep(0.0, 0.04, t) * (1.0 - outer * (0.72 + 0.28 * wisp)) * (1.0 - 0.55 * outer * smoothstep(0.55, 0.95, wisp2));
+  streak = mix(streak, pow(streak, 1.0 + 1.6 * outer) * (0.6 + 0.8 * wisp2), outer);
+  dens *= 1.0 - smoothstep(9.2, 10.1, rs);                  // геометрия ring2 кончается на 10.2 Rs — края не видно
+  vec3 v = normalize(vW - uCamPos);
   vec3 tang = normalize(cross(uN, d));
   float beta = sqrt(0.5 / max(rs, 1.2));
   float doppler = sqrt(1.0 - beta * beta) / (1.0 - beta * dot(tang, -v));
@@ -83,7 +89,9 @@ void main() {
   float body;
   vec3 col = diskTint(t, doppler, gred, body);
   float hot = pow(1.0 - t, 1.6);
-  vec3 lum = col * (uDisk * body * (0.25 + 2.4 * streak) * pow(doppler, uBeam) * (1.0 - 0.5 * under) + uDisk * hot * hot * 0.7);
+  col = mix(col, vec3(0.784, 0.294, 0.039), smoothstep(0.35, 0.9, t) * 0.55);
+  col = mix(col, vec3(0.29, 0.082, 0.016), smoothstep(0.75, 1.0, t) * 0.6);
+  vec3 lum = col * (uDisk * body * (0.22 + 1.3 * streak) * pow(doppler, uBeam) * (1.0 - 0.5 * under) + uDisk * hot * hot * 0.5);
   float a = clamp(dens * (0.7 + 0.3 * streak) * 1.5 * (1.0 - 0.4 * under), 0.0, 1.0);
   a *= mix(1.0 - smoothstep(uFadeA, uFadeB, rs), smoothstep(uFadeA, uFadeB, rs), uFadeIn);
   lum *= uGain * uHole * (1.0 + 7.0 * uFlare);
@@ -136,8 +144,9 @@ export function loadBHModel(url, opts) {
         if (!ring2) throw new Error('в GLB нет меша ring2');
         const discTex = ring2.material.map || null;
         // масштаб: сфера модели (R0 в её единицах) → 1 Rs; сама чёрная сфера рисуется радиусом 2.6 Rs (= край тени)
-        const R0 = radialExtent(canonical(center || ring2)).rmax;
-        const k = opts.rs / R0;
+        const R0 = radialExtent(canonical(ring2)).rmax;             // внешний край ring2 → rOut Rs (сфера center в bh_mid.glb гигантская — по ней масштабировать нельзя)
+        const rOutRs = opts.rOut ?? 9.4;
+        const k = (rOutRs * opts.rs) / R0;
         const group = new THREE.Group(); group.position.copy(opts.pos);
         const N = opts.diskNormal.clone().normalize();
         group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), N);

@@ -67,9 +67,15 @@ vec3 sky(vec3 d) {
 vec3 diskColor(vec3 p, vec3 v, out float alpha) {
   float r = length(p);
   float t = clamp((r - uInner) / (uOuter - uInner), 0.0, 1.0);
-  float dens = smoothstep(0.0, 0.04, t) * (1.0 - smoothstep(0.60, 1.0, t));
   float phi = atan(dot(p, gE2), dot(p, gE1));
-  float streak = diskStreak(r, t, phi);                   // борозды: процедурные + текстура модели (общий кусок GLSL с мешом диска)
+  float streak = diskStreak(r, t, phi);
+  // внешний край: без замкнутой «глазницы» — плотность тает на 5 Rs, рвётся шумом на клочья и пыль, нити истончаются
+  float lr = log(r);
+  float wisp = fbm(vec2(lr * 9.0 + phi * 0.8, phi * 2.0), 4.0);
+  float wisp2 = vnoise(vec2(lr * 30.0 - phi * 1.5, phi * 5.0), 6.0);
+  float outer = smoothstep(0.42, 1.0, t);
+  float dens = smoothstep(0.0, 0.04, t) * (1.0 - outer * (0.72 + 0.28 * wisp)) * (1.0 - 0.55 * outer * smoothstep(0.55, 0.95, wisp2));
+  streak = mix(streak, pow(streak, 1.0 + 1.6 * outer) * (0.6 + 0.8 * wisp2), outer);   // наружу — тонкие рваные нити                   // борозды: процедурные + текстура модели (общий кусок GLSL с мешом диска)
   // доплер: сторона, идущая к наблюдателю, ярче и чуть голубее
   vec3 tang = normalize(cross(uDiskN, p));
   float beta = sqrt(0.5 / max(r, 1.2));
@@ -80,7 +86,10 @@ vec3 diskColor(vec3 p, vec3 v, out float alpha) {
   float hot = pow(1.0 - t, 1.6);
   float body;
   vec3 col = diskTint(t, doppler, gred, body);
-  float lum = uDisk * body * (0.25 + 2.4 * streak) * pow(doppler, uBeam) * (1.0 - 0.5 * under);
+  float outerC = smoothstep(0.35, 0.9, t);
+  col = mix(col, vec3(0.784, 0.294, 0.039), outerC * 0.55);      // наружу — густой янтарь/ржавчина, не белёсый
+  col = mix(col, vec3(0.29, 0.082, 0.016), smoothstep(0.75, 1.0, t) * 0.6);
+  float lum = uDisk * body * (0.22 + 1.3 * streak) * pow(doppler, uBeam) * (1.0 - 0.5 * under);
   lum += uDisk * hot * hot * 0.7;                          // белая кромка у края тени
   alpha = clamp(dens * (0.7 + 0.3 * streak) * 1.5 * (1.0 - 0.4 * under), 0.0, 1.0);
   return col * lum;
@@ -144,7 +153,9 @@ void main() {
         p = pn;
       }
       // не хватило шагов, а луч всё ещё у фотонной сферы (r < 2.6) — он пойман: тень чисто чёрная, без «звёздного купола» внутри
-      if (!captured && dot(p, p) < 6.76) captured = true;
+      // не хватило шагов: судим по прицельному параметру (он сохраняется) — b < b_crit луч пойман ВСЕГДА (тень чисто чёрная,
+      // без «звёздного купола» внутри); у самой границы b ≈ b_crit — пойман, если луч всё ещё у фотонной сферы
+      if (!captured) { float b = sqrt(h2); if (b < B_CRIT * 0.985 || (b < B_CRIT * 1.02 && dot(p, p) < 9.0)) captured = true; }
     }
     col = captured ? acc : acc + trans * sky(normalize(v));
     // тонкое фотонное кольцо на краю тени
@@ -154,14 +165,15 @@ void main() {
     float asym = 1.0 + 0.55 * cosR * (uBeam / 1.6);
     float ring = exp(-db * 9.0);                                  // острая линия на краю тени (n=1)
     float ring2 = exp(-abs(db - 0.055) * 22.0) * 0.45;            // второе кольцо чуть внутри (n=2) — «двойное»
-    float halo = exp(-db * 1.6);                                  // мягкое свечение вокруг
+    float halo = exp(-db * 1.6) * smoothstep(0.0, 0.35, sqrt(h2) - B_CRIT);   // мягкое свечение — ТОЛЬКО снаружи тени (внутри чистый чёрный)
     vec3 rc = mix(vec3(1.0, 0.965, 0.90), vec3(1.0), smoothstep(0.0, 0.5, asym - 1.0));   // #fff6e5 → #ffffff
     col += ((ring + ring2) * 0.55 * asym + halo * 0.06) * trans * (0.3 + 0.9 * uDisk) * rc * 0.3;
     col = mix(sky(dir), col, uHole);
     col *= 1.0 + 7.0 * uFlare;
   }
 
-  col = col / (1.0 + col * 0.35);
+  float cm = max(col.r, max(col.g, col.b));
+  col = col / (1.0 + cm * 0.45);                                  // сжатие яркости по максимуму — цвет (янтарь/ржавчина) не выжигается в белое
   col = toSRGB(col);
   col += (hash21(vUv * uRes + fract(uTime) * 17.0) - 0.5) / 255.0;
   gl_FragColor = vec4(col, 1.0);
@@ -193,7 +205,7 @@ export function createBlackHole(renderer, scene, opts) {
     uTime: { value: 0 },
     uDiskN: { value: opts.diskNormal.clone().normalize() },
     uInner: { value: opts.inner ?? 2.1 },    // диск заходит за край тени (2.6) — как у Гаргантюа: быстро вращающаяся дыра, диск доходит до горизонта — как у Гаргантюа (быстро вращающаяся дыра, ISCO у горизонта)
-    uOuter: { value: opts.outer ?? 9.4 },
+    uOuter: { value: opts.outer ?? 11.5 },
     uDisk: { value: 1 },
     uHole: { value: 0 },
     uSteps: { value: opts.steps ?? 420 },
