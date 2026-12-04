@@ -71,35 +71,60 @@ varying vec2 vUv; varying vec3 vN; varying vec3 vW;
 void main() { vUv = uv; vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
 const RING_FRAG = /* glsl */ `
 precision highp float;
-uniform sampler2D uMap; uniform vec3 uLightPos, uLightCol, uAmb; uniform float uOpacity;
+uniform sampler2D uMap; uniform vec3 uLightPos, uLightCol, uAmb, uCenter; uniform float uOpacity;
 varying vec2 vUv; varying vec3 vN; varying vec3 vW;
 void main() {
   vec4 t = texture2D(uMap, vUv);
   vec3 L = normalize(uLightPos - vW);
   float nl = abs(dot(normalize(vN), L));                      // кольца прозрачны: светятся обе стороны
-  float lit = 0.10 + 0.90 * nl;
-  // edge-brighten: край колец, обращённый к дыре, ловит яркий rim
-  vec3 c = t.rgb * (uAmb + uLightCol * lit);
+  float lit = 0.06 + 1.30 * nl;
+  // край колец, обращённый к дыре, ловит яркий золотисто-белый rim; дальняя сторона уходит в тень
+  float side = 0.5 + 0.5 * dot(normalize(vW - uCenter), L);
+  float rim = pow(side, 3.0) * 1.15;
+  vec3 c = t.rgb * (uAmb + uLightCol * (lit + rim));
   gl_FragColor = vec4(c, t.a * uOpacity);
+}`;
+
+// планета: свой шейдер — единственный свет от дыры, резкий терминатор, левая половина #050508, правый край — яркий rim
+const PLANET_VERT = /* glsl */ `
+varying vec2 vUv; varying vec3 vN; varying vec3 vW;
+void main() { vUv = uv; vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
+const PLANET_FRAG = /* glsl */ `
+precision highp float;
+uniform sampler2D uMap; uniform vec3 uLightPos, uLightCol, uAmb; uniform vec3 uCam;
+varying vec2 vUv; varying vec3 vN; varying vec3 vW;
+void main() {
+  vec3 t = texture2D(uMap, vUv).rgb;
+  vec3 N = normalize(vN);
+  vec3 L = normalize(uLightPos - vW);
+  vec3 V = normalize(uCam - vW);
+  float ndl = dot(N, L);
+  float day = smoothstep(-0.08, 0.35, ndl);                    // мягкий, но короткий терминатор
+  float rim = pow(1.0 - max(dot(N, V), 0.0), 3.2) * smoothstep(0.0, 0.5, ndl) * 1.6;   // тонкий яркий ободок на стороне дыры
+  float spec = pow(max(dot(reflect(-L, N), V), 0.0), 18.0) * 0.18 * day;
+  vec3 c = t * (uAmb + uLightCol * (day * 1.05 + rim)) + uLightCol * spec;
+  gl_FragColor = vec4(c, 1.0);
 }`;
 
 export function makeSaturn({ radius = 4.3, ringIn = 1.2, ringOut = 2.36, lightPos } = {}) {
   const g = new THREE.Group();
   const ptex = new THREE.CanvasTexture(bandsCanvas()); ptex.colorSpace = THREE.SRGBColorSpace; ptex.anisotropy = 4;
-  const planet = new THREE.Mesh(new THREE.SphereGeometry(radius, 64, 40), new THREE.MeshStandardMaterial({ map: ptex, roughness: 0.92, metalness: 0.0 }));
+  const pmat = new THREE.ShaderMaterial({ vertexShader: PLANET_VERT, fragmentShader: PLANET_FRAG,
+    uniforms: { uMap: { value: ptex }, uLightPos: { value: (lightPos || new THREE.Vector3()).clone() }, uLightCol: { value: new THREE.Color(0xfff0d4) }, uAmb: { value: new THREE.Color(0x050508) }, uCam: { value: new THREE.Vector3() } } });
+  const planet = new THREE.Mesh(new THREE.SphereGeometry(radius, 64, 40), pmat);
   planet.scale.set(1, 0.90, 1);                                   // сплюснутый газовый гигант
   planet.renderOrder = -889;
   g.add(planet);
   const rtex = new THREE.CanvasTexture(ringCanvas()); rtex.colorSpace = THREE.SRGBColorSpace;
   const rmat = new THREE.ShaderMaterial({
     vertexShader: RING_VERT, fragmentShader: RING_FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    uniforms: { uMap: { value: rtex }, uLightPos: { value: (lightPos || new THREE.Vector3()).clone() }, uLightCol: { value: new THREE.Color(0xffe8c2) }, uAmb: { value: new THREE.Color(0x050508) }, uOpacity: { value: 1.0 } },
+    uniforms: { uMap: { value: rtex }, uLightPos: { value: (lightPos || new THREE.Vector3()).clone() }, uLightCol: { value: new THREE.Color(0xfff0d4) }, uAmb: { value: new THREE.Color(0x050508) }, uCenter: { value: new THREE.Vector3() }, uOpacity: { value: 1.0 } },
   });
   const rings = new THREE.Mesh(ringGeometry(radius * ringIn, radius * ringOut), rmat);
   rings.rotation.x = Math.PI / 2;
   rings.renderOrder = -888;
   const tilt = new THREE.Group(); tilt.add(rings); tilt.rotation.set(0.47, 0.0, 0.30);   // наклон оси ~27° + грациозный разворот
   g.add(tilt);
-  g.userData.planet = planet; g.userData.rings = rings; g.userData.rmat = rmat;
+  g.userData.planet = planet; g.userData.rings = rings; g.userData.rmat = rmat; g.userData.pmat = pmat;
   return g;
 }

@@ -74,7 +74,7 @@ const DN0 = new THREE.Vector3(0, 1, 0.22).normalize();
 function loadBHModel() {
   if (bhModel.state !== 'idle') return;
   bhModel.state = 'loading';
-  loadBHModelFile(BH_MODEL + '?v=36', { pos: BH_POS, rs: BH_RS, diskNormal: DN0, rIn: 2.1, rOut: 9.4, beam: 1.6 })
+  loadBHModelFile(BH_MODEL + '?v=36', { pos: BH_POS, rs: BH_RS, diskNormal: DN0, rIn: 2.1, rOut: 10.5, beam: 1.6 })
     .then((api) => {
       scene.add(api.group);
       if (api.texture) { bh.setTexture(api.texture); console.log('модель дыры: текстура диска', api.texture.image.width + 'x' + api.texture.image.height); }
@@ -222,13 +222,12 @@ function makePlanet({ radius, color, rough = 0.85, metal = 0.05, atmo, atmoPower
 }
 const ringed = { visible: false, position: new THREE.Vector3(), rotation: new THREE.Euler(), scale: new THREE.Vector3(1, 1, 1) };   // старый процедурный «Сатурн» заменён миниатюрным 3D (saturn.js)
 // Сатурн: радиус 0.155 Rs (диаметр ≈ 1/17 диаметра тени ≈ 5.2 Rs), кольца до 2.36 R — см. saturn.js. Свет — PointLight из центра дыры (#ffe8c2, без спада).
-const SAT_R = 0.31 * BH_RS;                                 // диаметр ≈ 1/8 тени (в 2 раза больше — читается как Сатурн)
+const SAT_R = 0.80 * BH_RS;                                 // диаметр ≈ 0.29 тени (кольца до 0.69 тени) — «~1.8× крупнее» по спеке v3.9
 const saturn = makeSaturn({ radius: SAT_R, lightPos: BH_POS });
 saturn.visible = false; saturn.renderOrder = -889;
 scene.add(saturn);
 const SAT_UP = new THREE.Vector3(), SAT_RIGHT = new THREE.Vector3(), SAT_T = new THREE.Vector3(), SAT_DIR = new THREE.Vector3();
-const saturnLight = new THREE.PointLight(0xffe8c2, 2.4, 0, 0);   // decay 0: яркость не зависит от дистанции — рулим intensity
-saturnLight.position.copy(BH_POS); scene.add(saturnLight);
+// свет Сатурна — только в его собственном шейдере (uLightPos = центр дыры); PointLight сцены не нужен
 const moon = makePlanet({ radius: 3, color: 0x9aa3b0, rough: 0.95, atmo: 0xbfd4ff, atmoPower: 3.5, atmoInt: 0.8 });
 moon.position.set(-30, 12, -135);
 const dark = makePlanet({ radius: 12, color: 0x7a5a48, rough: 0.9, atmo: 0xff9a6a, atmoPower: 4.0, atmoInt: 0.5 });
@@ -334,9 +333,9 @@ const HOLE_R = 460;                                                             
 // камера у дыры: стоим почти в плоскости диска (off — высота над ней), смотрим мимо центра — дыра не по центру кадра
 // holeCam: камера на дистанции R (высота off над диском) под азимутом a; дыра встаёт в заданную ТОЧКУ ЭКРАНА (NDC hx, hy) с учётом крена roll:
 // крен поворачивает экранный сдвиг, поэтому look-смещение считается в повернутой рамке (иначе дыра «уезжает» вбок).
-const HOLE_NDC = { phone: [0.27, 0.42], desk: [0.42, 0.12] };   // телефон: верхне-правый/верхний центр над карточкой; компьютер: справа
+const HOLE_NDC = { phone: [0.40, 0.44], desk: [0.50, 0.14] };   // телефон: правый верхний квадрант, слева — чёрный космос; компьютер: правее
 function holeCam(a, R, off, holeSide, narrow, sideK = 1, rollT = 0) {
-  if (narrow) R = 340 + (R - 320) * 0.25;                       // телефон: дистанция ≈ 12 Rs → тень ≈ 66% ширины, целиком в кадре
+  if (narrow) R = 400 + (R - 320) * 0.25; else R *= 1.18;       // телефон: ≈ 14 Rs — тень ≈ 55% ширины, вокруг неё чёрный космос; компьютер: на 18% дальше
   const pos = new THREE.Vector3(BH_POS.x + Math.sin(a) * R, planeY(a, R, off), BH_POS.z + Math.cos(a) * R);
   const right = new THREE.Vector3(Math.cos(a), 0, -Math.sin(a));
   const halfH = R * Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)), halfW = halfH * innerWidth / innerHeight;
@@ -542,7 +541,8 @@ function runFlash(i) {
     flashEl.style.transition = 'opacity 3s ease-out'; flashEl.style.opacity = '0';
     audio.tinnitus(true);
   }, 3900);
-  schedule(() => playChapter(i), 4700);
+  // v3.9: текст — только когда белая вспышка почти сошла (3.9–6.9 с), иначе кадр «молочный» и текст тонет
+  schedule(() => playChapter(i), 6500);
   schedule(() => { audio.unsilence(0.45); audio.tinnitus(false); }, 11500);
 }
 
@@ -679,7 +679,7 @@ function loop(now) {
   }
 
   // дыра: появляется за белым экраном, диск после вспышки тлеет и медленно разгорается
-  holeOn += (holeTarget - holeOn) * (1 - Math.exp(-dt * 0.9));
+  holeOn += (holeTarget - holeOn) * (1 - Math.exp(-dt * (chapters[current] && chapters[current].kind === 'flash' ? 2.6 : 0.9)));   // во «Вспышке» дыра встаёт на место, пока белое ещё не сошло
   holeDisk += ((sunDim ? 0.3 : 1) - holeDisk) * (1 - Math.exp(-dt * 0.15));
   bh.uniforms.uHole.value = holeOn;
   bh.uniforms.uDisk.value = holeDisk;
@@ -732,13 +732,14 @@ function loop(now) {
     const narrow = innerWidth < 900;
     const shY = Math.tan(Math.asin(Math.min(0.95, 2.6 * BH_RS / camera.position.distanceTo(BH_POS)))) / Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
     const shX = shY * innerHeight / innerWidth;
-    const sx = SAT_T.x - (narrow ? 1.5 : 1.8) * shX, sy = SAT_T.y + (narrow ? 0.42 : 0.32) * shY;
+    const sx = SAT_T.x - (narrow ? 1.75 : 2.2) * shX, sy = Math.min(SAT_T.y + (narrow ? 0.72 : 0.55) * shY, 0.88);   // «10 часов», за свечением дуги
     SAT_T.set(sx, sy, SAT_T.z).unproject(camera);                        // точка на луче (дальняя)
     SAT_DIR.copy(SAT_T).sub(camera.position).normalize();
     SAT_UP.copy(BH_POS).sub(camera.position);                             // глубина дыры вдоль луча
     SAT_T.copy(camera.position).addScaledVector(SAT_DIR, SAT_UP.length());
     if (!saturn.userData.placed) { saturn.position.copy(SAT_T); saturn.userData.placed = true; }
     saturn.position.lerp(SAT_T, 1 - Math.exp(-dt * 10)); saturn.visible = true;
+    saturn.userData.pmat.uniforms.uCam.value.copy(camera.position); saturn.userData.rmat.uniforms.uCenter.value.copy(saturn.position);
     saturn.userData.planet.rotation.y += dt * 0.03;
   }
   renderer.render(scene, camera);

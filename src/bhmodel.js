@@ -29,21 +29,21 @@ float diskStreak(float r, float t, float phi) {
   float lanes = fbm(vec2(lr * 6.0 + warp * 0.8, a * 2.0 + warp2), 2.0);                      // тёмные пылевые полосы
   float th1 = pow(g1, 3.2), th2 = pow(g2, 2.4), edd = g3 * g3;                               // нити: тонкие, с контрастом
   float proc = 0.55 * th1 + 0.30 * th2 + 0.25 * edd;
-  float dust = smoothstep(0.50, 0.72, lanes);                                                 // пылевые «просветы» гасят нити
-  proc *= (1.0 - 0.75 * dust);
+  float dust = smoothstep(0.46, 0.66, lanes);                                                 // чёткие тёмные пылевые полосы
+  proc *= (1.0 - 0.88 * dust);
   vec4 ts = texture2D(uTexDisc, vec2(abs(fract(a * 2.0) * 2.0 - 1.0), 0.04 + fract(t * 3.0) * 0.92));   // три повторa по радиусу
   float st = smoothstep(0.05, 0.42, dot(ts.rgb, vec3(0.3, 0.59, 0.11))) * (0.6 + 0.4 * ts.a);
-  st = st * (0.55 + 0.45 * lanes) * (0.5 + 0.5 * g1) * (1.0 - 0.6 * dust);
+  st = st * (0.55 + 0.45 * lanes) * (0.5 + 0.5 * g1) * (1.0 - 0.8 * dust);
   return mix(proc, 0.5 * st + 0.5 * proc, uTexMix) * 1.6;
 }
 // цвет диска: градиент, доплер-побеление, изнанка тусклее, гравитационное покраснение — одинаково для меша и трассировки
 vec3 diskTint(float t, float doppler, float gred, out float body) {
   // палитра спецификации: #fff6e5/#ffffff у края тени → #ff9e2c → #c84b0a → #4a1504 наружу
   float hot = pow(1.0 - t, 1.6);
-  vec3 cCore = vec3(1.0, 0.965, 0.90), cAmber = vec3(1.0, 0.62, 0.17), cRust = vec3(0.784, 0.294, 0.039), cDark = vec3(0.29, 0.082, 0.016);
+  vec3 cCore = vec3(1.0, 0.965, 0.90), cAmber = vec3(1.0, 0.549, 0.102), cRust = vec3(0.612, 0.212, 0.024), cDark = vec3(0.102, 0.027, 0.004);   // #fff6e5 → #ff8c1a → #9c3606 → #1a0701
   vec3 col = mix(cAmber, cCore, smoothstep(0.58, 1.0, hot));     // белый — только у самого края тени (t < 0.25)
-  col = mix(col, cRust, smoothstep(0.30, 0.72, t));
-  col = mix(col, cDark, smoothstep(0.72, 1.0, t));
+  col = mix(col, cRust, smoothstep(0.26, 0.66, t));
+  col = mix(col, cDark, smoothstep(0.66, 0.98, t));
   // доплер: подходящая сторона (doppler > 1) выгорает в белое, уходящая — уходит в ржавчину
   col = mix(col, vec3(1.0), clamp((doppler - 1.0) * 2.2, 0.0, 0.85));
   col = mix(col, cRust, clamp((1.0 - doppler) * 1.6, 0.0, 0.7));
@@ -76,9 +76,9 @@ void main() {
   // внешний край — как в трассировке: тает и рвётся на wisps, без замкнутой кромки
   float lr = log(rs);
   float wisp = fbm(vec2(lr * 9.0 + phi * 0.8, phi * 2.0), 4.0), wisp2 = vnoise(vec2(lr * 30.0 - phi * 1.5, phi * 5.0), 6.0);
-  float outer = smoothstep(0.42, 1.0, t);
-  float dens = smoothstep(0.0, 0.04, t) * (1.0 - outer * (0.72 + 0.28 * wisp)) * (1.0 - 0.55 * outer * smoothstep(0.55, 0.95, wisp2));
-  streak = mix(streak, pow(streak, 1.0 + 1.6 * outer) * (0.6 + 0.8 * wisp2), outer);
+  float outer = smoothstep(0.36, 1.0, t);
+  float dens = smoothstep(0.0, 0.04, t) * (1.0 - outer * (0.78 + 0.22 * wisp)) * (1.0 - 0.6 * outer * smoothstep(0.5, 0.95, wisp2));
+  streak = mix(streak, pow(streak, 1.0 + 1.8 * outer) * (0.55 + 0.9 * wisp2), outer);
   dens *= 1.0 - smoothstep(9.2, 10.1, rs);                  // геометрия ring2 кончается на 10.2 Rs — края не видно
   vec3 v = normalize(vW - uCamPos);
   vec3 tang = normalize(cross(uN, d));
@@ -91,7 +91,7 @@ void main() {
   float hot = pow(1.0 - t, 1.6);
   col = mix(col, vec3(0.784, 0.294, 0.039), smoothstep(0.35, 0.9, t) * 0.55);
   col = mix(col, vec3(0.29, 0.082, 0.016), smoothstep(0.75, 1.0, t) * 0.6);
-  vec3 lum = col * (uDisk * body * (0.22 + 1.3 * streak) * pow(doppler, uBeam) * (1.0 - 0.5 * under) + uDisk * hot * hot * 0.5);
+  vec3 lum = col * (uDisk * body * (0.22 + 1.3 * streak) * pow(doppler, uBeam) * (1.0 - 0.5 * under) + uDisk * hot * hot * 0.4);
   float a = clamp(dens * (0.7 + 0.3 * streak) * 1.5 * (1.0 - 0.4 * under), 0.0, 1.0);
   a *= mix(1.0 - smoothstep(uFadeA, uFadeB, rs), smoothstep(uFadeA, uFadeB, rs), uFadeIn);
   lum *= uGain * uHole * (1.0 + 7.0 * uFlare);

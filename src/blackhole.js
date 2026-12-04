@@ -73,9 +73,9 @@ vec3 diskColor(vec3 p, vec3 v, out float alpha) {
   float lr = log(r);
   float wisp = fbm(vec2(lr * 9.0 + phi * 0.8, phi * 2.0), 4.0);
   float wisp2 = vnoise(vec2(lr * 30.0 - phi * 1.5, phi * 5.0), 6.0);
-  float outer = smoothstep(0.42, 1.0, t);
-  float dens = smoothstep(0.0, 0.04, t) * (1.0 - outer * (0.72 + 0.28 * wisp)) * (1.0 - 0.55 * outer * smoothstep(0.55, 0.95, wisp2));
-  streak = mix(streak, pow(streak, 1.0 + 1.6 * outer) * (0.6 + 0.8 * wisp2), outer);   // наружу — тонкие рваные нити                   // борозды: процедурные + текстура модели (общий кусок GLSL с мешом диска)
+  float outer = smoothstep(0.36, 1.0, t);
+  float dens = smoothstep(0.0, 0.04, t) * (1.0 - outer * (0.78 + 0.22 * wisp)) * (1.0 - 0.6 * outer * smoothstep(0.5, 0.95, wisp2));
+  streak = mix(streak, pow(streak, 1.0 + 1.8 * outer) * (0.55 + 0.9 * wisp2), outer);   // наружу — тонкие рваные нити                   // борозды: процедурные + текстура модели (общий кусок GLSL с мешом диска)
   // доплер: сторона, идущая к наблюдателю, ярче и чуть голубее
   vec3 tang = normalize(cross(uDiskN, p));
   float beta = sqrt(0.5 / max(r, 1.2));
@@ -90,7 +90,7 @@ vec3 diskColor(vec3 p, vec3 v, out float alpha) {
   col = mix(col, vec3(0.784, 0.294, 0.039), outerC * 0.55);      // наружу — густой янтарь/ржавчина, не белёсый
   col = mix(col, vec3(0.29, 0.082, 0.016), smoothstep(0.75, 1.0, t) * 0.6);
   float lum = uDisk * body * (0.22 + 1.3 * streak) * pow(doppler, uBeam) * (1.0 - 0.5 * under);
-  lum += uDisk * hot * hot * 0.7;                          // белая кромка у края тени
+  lum += uDisk * hot * hot * 0.45;                         // белая кромка у края тени
   alpha = clamp(dens * (0.7 + 0.3 * streak) * 1.5 * (1.0 - 0.4 * under), 0.0, 1.0);
   return col * lum;
 }
@@ -168,7 +168,7 @@ void main() {
     float halo = exp(-db * 1.6) * smoothstep(0.0, 0.35, sqrt(h2) - B_CRIT);   // мягкое свечение — ТОЛЬКО снаружи тени (внутри чистый чёрный)
     vec3 rc = mix(vec3(1.0, 0.965, 0.90), vec3(1.0), smoothstep(0.0, 0.5, asym - 1.0));   // #fff6e5 → #ffffff
     col += ((ring + ring2) * 0.55 * asym + halo * 0.06) * trans * (0.3 + 0.9 * uDisk) * rc * 0.3;
-    col = mix(sky(dir), col, uHole);
+    col = mix(vec3(0.0, 0.0, 0.0), col, uHole);                   // дыра проявляется из черноты, а не из серой дымки неба (иначе тень «серая»)
     col *= 1.0 + 7.0 * uFlare;
   }
 
@@ -205,7 +205,7 @@ export function createBlackHole(renderer, scene, opts) {
     uTime: { value: 0 },
     uDiskN: { value: opts.diskNormal.clone().normalize() },
     uInner: { value: opts.inner ?? 2.1 },    // диск заходит за край тени (2.6) — как у Гаргантюа: быстро вращающаяся дыра, диск доходит до горизонта — как у Гаргантюа (быстро вращающаяся дыра, ISCO у горизонта)
-    uOuter: { value: opts.outer ?? 11.5 },
+    uOuter: { value: opts.outer ?? 10.5 },
     uDisk: { value: 1 },
     uHole: { value: 0 },
     uSteps: { value: opts.steps ?? 420 },
