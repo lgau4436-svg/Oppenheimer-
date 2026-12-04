@@ -11,7 +11,7 @@ await page.waitForFunction(() => window.__sky && window.__sky.bh, null, { timeou
 await page.evaluate(() => document.getElementById('gate')?.remove());
 await page.waitForFunction(() => window.__sky.bhModel.state === 'ready' || window.__sky.bhModel.state === 'error', null, { timeout: 90000 });
 await page.evaluate((c) => { document.getElementById('gate')?.remove(); window.__sky.setHole(1); window.__sky.setDisk(1); window.__sky.go(c); }, Number(ch));
-await page.waitForTimeout(7000);
+await page.waitForTimeout(45000);
 const info = await page.evaluate(() => {
   const S = window.__sky; const api = S.bhModel.api; const out = [];
   const rs = 28;

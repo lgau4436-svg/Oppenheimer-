@@ -20,24 +20,33 @@ float fbm(vec2 p, float py) { float v = 0.0, a = 0.5; for (int i = 0; i < 3; i++
 float diskStreak(float r, float t, float phi) {
   float a = (phi - uTime * 0.55 / pow(r, 1.5)) * 0.1591549;     // обороты; кеплеровское вращение — внутри быстрее
   float lr = log(r);
-  float warp = fbm(vec2(lr * 8.0, a * 3.0), 3.0) - 0.5;
-  float g1 = vnoise(vec2(lr * 80.0 + warp * 0.5, a * 2.0 + warp * 0.12), 2.0);
-  float g2 = vnoise(vec2(lr * 36.0 - warp * 0.35, a * 3.0), 3.0);
-  float g3 = fbm(vec2(lr * 16.0 + warp, a * 4.0), 4.0);
-  float lanes = fbm(vec2(lr * 5.0 + warp * 0.6, a * 2.0), 2.0);
-  float proc = 0.42 * g1 + 0.30 * g2 + 0.28 * g3;
-  proc = smoothstep(0.24, 0.76, proc) * (0.45 + 0.55 * lanes);
-  vec4 ts = texture2D(uTexDisc, vec2(abs(fract(a * 2.0) * 2.0 - 1.0), 0.04 + fract(t * 3.0) * 0.92));   // три повторa по радиусу — борозды чаще
+  // двойной domain warp: нити плазмы закручены и спутаны, а не «расчёсаны»
+  float warp = fbm(vec2(lr * 8.0 + a * 0.7, a * 3.0), 3.0) - 0.5;
+  float warp2 = fbm(vec2(lr * 22.0 - a * 1.3, a * 5.0 + warp), 5.0) - 0.5;
+  float g1 = vnoise(vec2(lr * 110.0 + warp * 0.9 + warp2 * 0.3, a * 2.0 + warp * 0.25), 2.0);   // razor-thin нити
+  float g2 = vnoise(vec2(lr * 52.0 - warp * 0.5 + warp2 * 0.2, a * 3.0 + warp2 * 0.2), 3.0);
+  float g3 = fbm(vec2(lr * 20.0 + warp + warp2 * 0.6, a * 4.0 + warp * 0.3), 4.0);           // клубы
+  float lanes = fbm(vec2(lr * 6.0 + warp * 0.8, a * 2.0 + warp2), 2.0);                      // тёмные пылевые полосы
+  float th1 = pow(g1, 3.2), th2 = pow(g2, 2.4), edd = g3 * g3;                               // нити: тонкие, с контрастом
+  float proc = 0.55 * th1 + 0.30 * th2 + 0.25 * edd;
+  float dust = smoothstep(0.50, 0.72, lanes);                                                 // пылевые «просветы» гасят нити
+  proc *= (1.0 - 0.75 * dust);
+  vec4 ts = texture2D(uTexDisc, vec2(abs(fract(a * 2.0) * 2.0 - 1.0), 0.04 + fract(t * 3.0) * 0.92));   // три повторa по радиусу
   float st = smoothstep(0.05, 0.42, dot(ts.rgb, vec3(0.3, 0.59, 0.11))) * (0.6 + 0.4 * ts.a);
-  st = st * (0.55 + 0.45 * lanes) * (0.7 + 0.3 * g1);
-  return mix(proc, 0.55 * st + 0.45 * proc, uTexMix);
+  st = st * (0.55 + 0.45 * lanes) * (0.5 + 0.5 * g1) * (1.0 - 0.6 * dust);
+  return mix(proc, 0.5 * st + 0.5 * proc, uTexMix) * 1.6;
 }
 // цвет диска: градиент, доплер-побеление, изнанка тусклее, гравитационное покраснение — одинаково для меша и трассировки
 vec3 diskTint(float t, float doppler, float gred, out float body) {
+  // палитра спецификации: #fff6e5/#ffffff у края тени → #ff9e2c → #c84b0a → #4a1504 наружу
   float hot = pow(1.0 - t, 1.6);
-  vec3 col = mix(vec3(0.82, 0.46, 0.17), vec3(1.0, 0.86, 0.55), smoothstep(0.0, 0.55, hot));
-  col = mix(col, vec3(1.0, 0.97, 0.88), smoothstep(0.7, 1.0, hot));
-  col = mix(col, col * vec3(0.85, 0.92, 1.2), clamp((doppler - 1.0) * 1.76, 0.0, 0.5));
+  vec3 cCore = vec3(1.0, 0.965, 0.90), cAmber = vec3(1.0, 0.62, 0.17), cRust = vec3(0.784, 0.294, 0.039), cDark = vec3(0.29, 0.082, 0.016);
+  vec3 col = mix(cAmber, cCore, smoothstep(0.0, 0.55, hot));
+  col = mix(col, cRust, smoothstep(0.42, 0.82, t));
+  col = mix(col, cDark, smoothstep(0.78, 1.0, t));
+  // доплер: подходящая сторона (doppler > 1) выгорает в белое, уходящая — уходит в ржавчину
+  col = mix(col, vec3(1.0), clamp((doppler - 1.0) * 2.2, 0.0, 0.85));
+  col = mix(col, cRust, clamp((1.0 - doppler) * 1.6, 0.0, 0.7));
   body = (0.75 + 1.1 * hot) * gred;
   return col;
 }
@@ -57,7 +66,10 @@ varying vec3 vW;
 ${DISK_STREAK}
 void main() {
   vec3 d = vW - uC;
+  if (dot(d, uCamPos - uC) < 0.0) discard;                        // дальняя сторона — только трассировка (она её линзирует)
+  if (uHole < 0.01) discard;
   float rs = length(d) / uRs;
+  if (rs < 3.0) discard;                                           // внутри тени и фотонного кольца меш ничего не добавляет
   float t = clamp((rs - uRIn) / (uROut - uRIn), 0.0, 1.0);
   float dens = smoothstep(0.0, 0.04, t) * (1.0 - smoothstep(0.60, 1.0, t));
   vec3 v = normalize(vW - uCamPos);

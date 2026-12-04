@@ -10,8 +10,8 @@ async function api(path, method = 'GET', body) {
   return json;
 }
 const INCLUDE = [
-  'index.html', 'style.css', 'content.js', 'audio.js', 'blackhole.js', 'bhmodel.js', 'main.js', 'package.json', 'REFERENCES.md', 'serve.py', 'HANDOFF.md',
-  'assets/models/bh/bh_lo.glb', 'tools/glb_specgloss.py', 'tools/glbinfo.mjs', 'tools/glbshape.mjs', 'tools/bhtest.html', 'tools/bhshots.mjs', 'tools/bhsite.mjs', 'tools/sheet3.py', 'tools/bin/gltfpack', 'tools/sitetime.mjs', 'tools/bhprobe.mjs', 'tools/bhshadow.mjs', 'tools/bhq.mjs', 'tools/shadererr.mjs',
+  'index.html', 'style.css', 'content.js', 'audio.js', 'blackhole.js', 'bhmodel.js', 'saturn.js', 'main.js', 'package.json', 'REFERENCES.md', 'serve.py', 'HANDOFF.md',
+  'assets/models/bh/bh_lo.glb', 'tools/glb_specgloss.py', 'tools/glbinfo.mjs', 'tools/glbshape.mjs', 'tools/bhtest.html', 'tools/bhshots.mjs', 'tools/bhsite.mjs', 'tools/sheet3.py', 'tools/bin/gltfpack', 'tools/sitetime.mjs', 'tools/bhprobe.mjs', 'tools/bhshadow.mjs', 'tools/bhq.mjs', 'tools/shadererr.mjs', 'tools/satprobe.mjs', 'tools/siteshot.mjs',
   'vendor/three.module.js', 'vendor/three.core.js',
   'assets/chalkboard.jpg', 'assets/mesa.jpg', 'assets/pro-wide.jpg', 'assets/pro-eye.jpg', 'assets/field.jpg',
   'assets/fonts/caveat-embedded.css', 'assets/fonts/caveat.css',

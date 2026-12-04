@@ -3,6 +3,7 @@ import { chapters, sourcesNote } from './content.js';
 import { Soundscape } from './audio.js';
 import { createBlackHole } from './blackhole.js';
 import { loadBHModel as loadBHModelFile } from './bhmodel.js';
+import { makeSaturn } from './saturn.js';
 import { createHearingIntro } from './hearing/intro.js';
 
 const $ = (s) => document.querySelector(s);
@@ -78,13 +79,7 @@ function loadBHModel() {
       scene.add(api.group);
       if (api.texture) { bh.setTexture(api.texture); console.log('модель дыры: текстура диска', api.texture.image.width + 'x' + api.texture.image.height); }
       bh.setSkipNear(0);                                              // диск целиком считает трассировка (линзирование), меш добавляет текстуру/объём поверх
-      if (api.planet) {
-        api.planet.scale.setScalar(0.3 * BH_RS);
-        const side = new THREE.Vector3(1, 0, 0); side.addScaledVector(DN0, -side.dot(DN0)).normalize();
-        api.planet.position.copy(BH_POS).addScaledVector(side, 6.8 * BH_RS).addScaledVector(DN0, 1.0 * BH_RS);
-        api.planet.rotation.z = 0.4; api.planet.renderOrder = -890;
-        scene.add(api.planet); window.__bhPlanet = api.planet;
-      }
+      if (api.planet) api.planet = null;                             // тёмный шар из модели заменён миниатюрным Сатурном (спецификация)
       bhModel.api = api; bhModel.state = 'ready';
     })
     .catch((e) => { console.error('модель дыры не загрузилась — диск целиком считает трассировка', e && e.message || e); bhModel.state = 'error'; });
@@ -224,10 +219,15 @@ function makePlanet({ radius, color, rough = 0.85, metal = 0.05, atmo, atmoPower
   scene.add(g);
   return g;
 }
-const ringed = makePlanet({ radius: 24, color: 0x6b7386, rough: 0.8, atmo: 0x9fb6d8, atmoPower: 3.0, atmoInt: 0.9, ring: { inner: 32, outer: 54, color: 0xcbbfae, opacity: 0.75, tilt: 0.3 } });
-ringed.position.set(-95, 16, -560);
-ringed.rotation.z = 0.25;
-ringed.visible = false;   // «Сатурн» лез в кадр почти каждой главы (правка пользователя) — убран
+const ringed = { visible: false, position: new THREE.Vector3(), rotation: new THREE.Euler(), scale: new THREE.Vector3(1, 1, 1) };   // старый процедурный «Сатурн» заменён миниатюрным 3D (saturn.js)
+// Сатурн: радиус 0.155 Rs (диаметр ≈ 1/17 диаметра тени ≈ 5.2 Rs), кольца до 2.36 R — см. saturn.js. Свет — PointLight из центра дыры (#ffe8c2, без спада).
+const SAT_R = 0.155 * BH_RS;
+const saturn = makeSaturn({ radius: SAT_R, lightPos: BH_POS });
+saturn.visible = false; saturn.renderOrder = -889;
+scene.add(saturn);
+const SAT_UP = new THREE.Vector3(), SAT_RIGHT = new THREE.Vector3(), SAT_T = new THREE.Vector3(), SAT_DIR = new THREE.Vector3();
+const saturnLight = new THREE.PointLight(0xffe8c2, 2.4, 0, 0);   // decay 0: яркость не зависит от дистанции — рулим intensity
+saturnLight.position.copy(BH_POS); scene.add(saturnLight);
 const moon = makePlanet({ radius: 3, color: 0x9aa3b0, rough: 0.95, atmo: 0xbfd4ff, atmoPower: 3.5, atmoInt: 0.8 });
 moon.position.set(-30, 12, -135);
 const dark = makePlanet({ radius: 12, color: 0x7a5a48, rough: 0.9, atmo: 0xff9a6a, atmoPower: 4.0, atmoInt: 0.5 });
@@ -314,23 +314,27 @@ const DN = new THREE.Vector3(0, 1, 0.22).normalize();
 const CAMR = { R: 330, off: 55 };   // расстояние/высота камеры у дыры в главах (отладка: __sky.camR)
 // поза дыры в каждой главе после вспышки: R — дистанция (Rs), off — высота над диском (Rs), roll — крен (рад), side — сдвиг дыры вправо (доля).
 // Каждая глава — свой ракурс: сверху/сбоку/издалека, крен в обе стороны — дыра «меняет позу» между главами (просьба пользователя).
+// Крен всегда диагональный ~40–45° (0.70–0.82 рад), диск режет кадр снизу-слева направо-вверх — и НИКОГДА не сбрасывается.
+// Разные позы — за счёт высоты (off), дистанции (R) и азимута; дыра всегда огромна (R 270–360).
 const POSE = {
-  6:  { R: 300, off: 110, roll: 0.80, side: 1.0 },   // «Благодарность» — сверху, диск почти лицом, сильный крен
-  7:  { R: 330, off:  55, roll: 0.42, side: 1.0 },   // кровь — классический «Интерстеллар», боком
-  8:  { R: 420, off:  22, roll: 0.10, side: 0.6 },   // Ливерпуль — далеко, почти в плоскости, диск тонкий
-  9:  { R: 290, off: 140, roll: -0.35, side: 1.0 },  // грех — сверху вниз, крен в другую сторону
-  10: { R: 360, off:  70, roll: 0.60, side: 0.8 },   // зло
-  11: { R: 320, off:  35, roll: -0.15, side: 1.0 },  // слушание — низко, диск режет кадр
-  12: { R: 440, off:  90, roll: 0.30, side: 0.5 },   // Ферми — далеко, маленькая, одинокая
-  13: { R: 300, off:  60, roll: 0.50, side: 0.7 },   // молчание — снова близко
+  6:  { R: 300, off: 115, roll: 0.78, side: 1.0 },   // «Благодарность» — сверху, диск почти лицом
+  7:  { R: 320, off:  55, roll: 0.75, side: 1.0 },   // кровь — классика, сбоку
+  8:  { R: 350, off:  24, roll: 0.72, side: 0.9 },   // Ливерпуль — почти в плоскости, диск тонкий
+  9:  { R: 280, off: 140, roll: 0.82, side: 1.0 },   // грех — сверху вниз
+  10: { R: 340, off:  75, roll: 0.70, side: 0.9 },   // зло
+  11: { R: 310, off:  32, roll: 0.76, side: 1.0 },   // слушание — низко, диск режет кадр
+  12: { R: 360, off:  95, roll: 0.80, side: 0.8 },   // Ферми — чуть дальше
+  13: { R: 290, off:  60, roll: 0.74, side: 0.9 },   // молчание — снова близко
 };
+const ROLL_HOLE = 0.75;   // диагональ ~43° — с главы «Вспышка» и до конца
 const planeY = (az, R, off) => BH_POS.y + (off - DN.z * R * Math.cos(az)) / DN.y;   // y камеры, дающий отступ off от плоскости диска
 const HOLE_R = 460;                                                                   // 16 радиусов Шварцшильда
 // камера у дыры: стоим почти в плоскости диска (off — высота над ней), смотрим мимо центра — дыра не по центру кадра
 function holeCam(a, R, off, holeSide, narrow, sideK = 1) {
   const pos = new THREE.Vector3(BH_POS.x + Math.sin(a) * R, planeY(a, R, off), BH_POS.z + Math.cos(a) * R);
   const right = new THREE.Vector3(Math.cos(a), 0, -Math.sin(a));
-  const look = BH_POS.clone().addScaledVector(right, (narrow ? -40 : -holeSide * 110) * sideK).add(new THREE.Vector3(0, narrow ? -120 : -30, 0));
+  // компьютер: дыра справа, текст слева. Телефон: дыра в верхне-левом квадранте, нависает над карточкой (текст снизу)
+  const look = BH_POS.clone().addScaledVector(right, narrow ? 26 : -holeSide * 110 * sideK).add(new THREE.Vector3(0, narrow ? -150 : -30, 0));   // телефон: дыра выше (над карточкой) и левее
   const fwd = BH_POS.clone().sub(pos).normalize();
   const cpos = pos.clone().addScaledVector(fwd, 60).addScaledVector(right, narrow ? 0 : holeSide * 18).add(new THREE.Vector3(0, 3, 0));
   return { pos, look, cpos };
@@ -346,7 +350,7 @@ function chapterTargets(i) {
   }
   if (i > FLASH_I) {
     // после вспышки каждая глава смотрит на дыру со своего бока, вблизи — и летит вдоль неё (см. loop)
-    const P = POSE[i] || { R: CAMR.R, off: CAMR.off, roll: 0.42, side: 1 };
+    const P = POSE[i] || { R: CAMR.R, off: CAMR.off, roll: ROLL_HOLE, side: 1 };
     const az = -0.6 + (i - FLASH_I - 1) * 0.35;
     const holeSide = 1;                                             // дыра справа, текст — слева (просьба пользователя)
     return { ...holeCam(az, P.R, P.off, holeSide, narrow, P.side), az, R: P.R, off: P.off, holeSide, roll: P.roll, side: P.side };
@@ -542,7 +546,7 @@ function enterChapter(i) {
   const t = chapterTargets(i);
   tPos.copy(t.pos); tLook.copy(t.look); bPos.copy(t.pos); bLook.copy(t.look);
   finD = t.D || 330; finDist = finD; finT = 0; finAz = t.az ?? 0.75;
-  orbit = (t.az != null && ch.kind === 'normal') ? { az: t.az, R: t.R, off: t.off, holeSide: t.holeSide, roll: t.roll ?? 0.42, sideK: t.side ?? 1 } : null; orbitT = 0;
+  orbit = (t.az != null && ch.kind === 'normal') ? { az: t.az, R: t.R, off: t.off, holeSide: t.holeSide, roll: t.roll ?? ROLL_HOLE, sideK: t.side ?? 1 } : null; orbitT = 0;
   if (t.cpos) { const g = constGroups[i].group; g.position.copy(t.cpos); g.lookAt(t.pos); }
   for (const k in constGroups) {
     const g = constGroups[k];
@@ -625,7 +629,8 @@ function loop(now) {
   } else if (chapters[current] && chapters[current].kind === 'normal') {
     tPos.x += Math.sin(tAcc * 0.05) * 2.0; tPos.y += Math.sin(tAcc * 0.037) * 1.2;   // небо живое, не плакат
   }
-  const rollT = fin ? (innerWidth < 900 ? -0.06 : -0.09) : (orbit ? orbit.roll : 0);   // у дыры — крен из позы главы (диск «боком», как в фильме)
+  // крен: с главы «Вспышка» (current >= FLASH_I) дыра постоянно стоит диагональю ~43° — без сброса между главами
+  const rollT = fin ? (innerWidth < 900 ? -0.06 : -0.09) : (current >= FLASH_I && chapters[current] && chapters[current].kind !== 'epilogue' ? (orbit ? orbit.roll : ROLL_HOLE) : 0);
   roll += (rollT - roll) * (1 - Math.exp(-dt * 0.8));
 
   const k = 1 - Math.exp(-dt * 2.2);
@@ -661,7 +666,6 @@ function loop(now) {
   if (now - lastHoleSync > 250) { audio.setHole(holeOn * (0.55 + 0.45 * Math.min(1, holeDisk))); lastHoleSync = now; }
 
   // планеты
-  ringed.rotation.y += dt * 0.02;
   moon.rotation.y += dt * 0.05;
   dark.rotation.y += dt * 0.03;
 
@@ -691,13 +695,25 @@ function loop(now) {
 
   try { bh.render(camera, tAcc); } catch (e) { bh.disable(); console.error(e); }
   if (bhModel.api) bhModel.api.update(camera, tAcc, { disk: holeDisk, hole: holeOn, flare: bh.uniforms.uFlare.value });
-  // Сатурн для масштаба: маленькая планета с кольцами у самого диска — по ней видно, насколько дыра огромна (просьба пользователя)
-  const nearHole = current > FLASH_I && chapters[current] && chapters[current].kind !== 'flash';
-  ringed.visible = nearHole && holeOn > 0.5;
-  if (ringed.visible) {
-    const azC = Math.atan2(camPos.x - BH_POS.x, camPos.z - BH_POS.z), azS = azC + 0.62, RS = 7.4 * BH_RS;
-    ringed.position.set(BH_POS.x + Math.sin(azS) * RS, planeY(azS, RS, 0.55 * BH_RS), BH_POS.z + Math.cos(azS) * RS);
-    ringed.scale.setScalar(0.32); ringed.rotation.z = 0.35;
+  // Миниатюрный 3D-Сатурн для масштаба: «крошечная планета с кольцами» на 10 часов относительно дыры, сразу за верхней
+  // линзированной дугой (экранная привязка — он всегда там, откуда ни смотри). Диаметр ≈ 1/17 тени. Светит в него только диск дыры.
+  const nearHole = current >= FLASH_I && chapters[current] && chapters[current].kind !== 'flash' && chapters[current].kind !== 'epilogue';
+  saturn.visible = nearHole && holeOn > 0.5;
+  if (saturn.visible) {
+    SAT_UP.set(0, 1, 0).applyQuaternion(camera.quaternion); SAT_RIGHT.set(1, 0, 0).applyQuaternion(camera.quaternion);
+    // «10 часов» относительно дыры, на 0.78 полувысоты кадра на глубине дыры — сразу за верхней линзированной дугой, всегда в кадре
+    // экранная привязка: NDC дыры → Сатурн на «10–11 часов» от неё (в NDC), глубина — как у дыры (unproject на луч через дыру)
+    camera.updateMatrixWorld();
+    SAT_T.copy(BH_POS).project(camera);                                   // NDC дыры
+    const narrow = innerWidth < 900;
+    const sx = SAT_T.x - (narrow ? 0.30 : 0.42), sy = Math.min(SAT_T.y + (narrow ? 0.33 : 0.62), 0.86);
+    SAT_T.set(sx, sy, SAT_T.z).unproject(camera);                        // точка на луче (дальняя)
+    SAT_DIR.copy(SAT_T).sub(camera.position).normalize();
+    SAT_UP.copy(BH_POS).sub(camera.position);                             // глубина дыры вдоль луча
+    SAT_T.copy(camera.position).addScaledVector(SAT_DIR, SAT_UP.length());
+    if (!saturn.userData.placed) { saturn.position.copy(SAT_T); saturn.userData.placed = true; }
+    saturn.position.lerp(SAT_T, 1 - Math.exp(-dt * 10)); saturn.visible = true;
+    saturn.userData.planet.rotation.y += dt * 0.03;
   }
   renderer.render(scene, camera);
   if (!bhChecked) { bhChecked = true; if ((renderer.info.programs || []).some((p) => p.diagnostics && p.diagnostics.runnable === false)) { console.error('шейдер дыры не собрался — отключаю'); bh.disable(); setSkyObject(current >= FLASH_I); } }
@@ -954,6 +970,6 @@ window.__sky = {
   snap: () => { camPos.copy(tPos); camLook.copy(tLook); },
   setHole: (v) => { holeOn = holeTarget = v; sunLevel = 1 - v; },
   setDisk: (v) => { holeDisk = v; sunDim = false; },
-  bhModel, loadBHModel, camR: CAMR, ringed,
+  bhModel, loadBHModel, camR: CAMR, ringed, saturn, POSE,
   eyeView, coverOrigin, openPupil,
 };

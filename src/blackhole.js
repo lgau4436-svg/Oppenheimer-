@@ -143,6 +143,8 @@ void main() {
         }
         p = pn;
       }
+      // не хватило шагов, а луч всё ещё у фотонной сферы (r < 2.6) — он пойман: тень чисто чёрная, без «звёздного купола» внутри
+      if (!captured && dot(p, p) < 6.76) captured = true;
     }
     col = captured ? acc : acc + trans * sky(normalize(v));
     // тонкое фотонное кольцо на краю тени
@@ -150,9 +152,11 @@ void main() {
     vec3 cpt = p0 + dir0 * (-dot(p0, dir0));                      // точка ближайшего подхода луча (прямая) — где он «мимо» дыры
     float cosR = dot(normalize(cross(uDiskN, cpt)), -dir0);       // сторона, где диск идёт к нам, ярче
     float asym = 1.0 + 0.55 * cosR * (uBeam / 1.6);
-    float ring = exp(-db * 4.5);                                  // тонкая линия на краю тени
-    float halo = exp(-db * 1.3);                                  // мягкое свечение вокруг неё
-    col += (ring * 0.40 * asym + halo * 0.05) * trans * (0.3 + 0.9 * uDisk) * vec3(1.0, 0.92, 0.8) * 0.3;
+    float ring = exp(-db * 9.0);                                  // острая линия на краю тени (n=1)
+    float ring2 = exp(-abs(db - 0.055) * 22.0) * 0.45;            // второе кольцо чуть внутри (n=2) — «двойное»
+    float halo = exp(-db * 1.6);                                  // мягкое свечение вокруг
+    vec3 rc = mix(vec3(1.0, 0.965, 0.90), vec3(1.0), smoothstep(0.0, 0.5, asym - 1.0));   // #fff6e5 → #ffffff
+    col += ((ring + ring2) * 0.55 * asym + halo * 0.06) * trans * (0.3 + 0.9 * uDisk) * rc * 0.3;
     col = mix(sky(dir), col, uHole);
     col *= 1.0 + 7.0 * uFlare;
   }
@@ -175,7 +179,7 @@ void main() {
   vec3 g = s(vec2(6.0, 0.0)) + s(vec2(-6.0, 0.0)) + s(vec2(0.0, 6.0)) + s(vec2(0.0, -6.0))
          + s(vec2(4.0, 4.0)) + s(vec2(-4.0, -4.0)) + s(vec2(4.0, -4.0)) + s(vec2(-4.0, 4.0));
   g *= 0.125;
-  c += max(g - 0.5, 0.0) * 0.7 * uBloom;
+  c += max(g - 0.5, 0.0) * 0.7 * uBloom * smoothstep(0.0, 0.06, max(c.r, max(c.g, c.b)));   // внутрь чёрной тени свечение не затекает
   gl_FragColor = vec4(max(c, 0.0), 1.0);
 }
 `;
