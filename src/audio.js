@@ -545,33 +545,53 @@ export class Soundscape {
       o2.connect(g2); g2.connect(bus); o2.start(t + at); o2.stop(t + at + 0.14);
     }
   }
-  // вступление (комната допроса): три удара топота «как в фильме» — огромный глухой удар в тишине, с хвостом зала.
-  // at — задержка от вызова (с), удары через 1.0 с — в такт зрительным толчкам (hearing/timeline.js: 0.05 / 1.0 / 2.0)
+  // вступление (комната допроса): ТОЛПА на чёрном экране — много людей бьют ногами о пол, не в ряд,
+  // каждый в своём темпе; за 3 с — по нарастающей (плотнее, громче, выше) и обрыв на склейке.
+  // Суб-бас на телефоне не слышен — удар несут triangle 150→90 и полоса 500 Гц.
   introStomp(at = 0) {
     const ctx = this.ctx; if (!ctx || this.muted) return;
     if (!this.introBus) {
-      this.introBus = ctx.createGain(); this.introBus.gain.value = 0.7;
-      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3200;
-      this.introBus.connect(lp); lp.connect(this.master); lp.connect(this.send);   // send — «кинозал», хвост 2.4 с
+      this.introBus = ctx.createGain(); this.introBus.gain.value = 1.35;
+      const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -14; comp.knee.value = 10; comp.ratio.value = 8; comp.attack.value = 0.003; comp.release.value = 0.12;
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3600;
+      this.introBus.connect(comp); comp.connect(lp); lp.connect(this.master); lp.connect(this.send);   // send — «кинозал», хвост 2.4 с
     }
-    const bus = this.introBus;
-    [0, 1.0, 2.0].forEach((d, i) => {
-      const t = ctx.currentTime + at + d, vol = i === 2 ? 1.1 : 1;
-      const osc = (type, f0, f1, ft, v, dec) => {            // удар: быстрая просадка высоты + экспоненциальный спад
-        const o = ctx.createOscillator(); o.type = type;
-        o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + ft);
-        const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + 0.008);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + dec);
-        o.connect(g); g.connect(bus); o.start(t); o.stop(t + dec + 0.05);
-      };
-      osc('sine', 64, 30, 0.3, 0.9 * vol, 0.6);            // суб — для наушников
-      osc('triangle', 140, 78, 0.14, 0.55 * vol, 0.42);    // тело — слышно на динамике телефона
-      osc('square', 210, 120, 0.08, 0.07 * vol, 0.12);     // обертон-«щелчок» пола
-      this._burst(bus, { gain: 0.55 * vol, type: 'lowpass', freq: 260, q: 0.7, attack: 0.004, dur: 0.3, at: at + d });      // пол
-      this._burst(bus, { gain: 0.22 * vol, type: 'bandpass', freq: 620, q: 0.9, attack: 0.003, dur: 0.09, at: at + d });    // дерево
-      this._burst(bus, { gain: 0.10 * vol, type: 'bandpass', freq: 1700, q: 1.4, attack: 0.002, dur: 0.03, at: at + d });   // стук
-      this._burst(bus, { gain: 0.40 * vol, type: 'lowpass', freq: 140, q: 0.5, attack: 0.04, dur: 1.8, at: at + d });       // гул комнаты
-    });
+    const bus = this.introBus, t0 = ctx.currentTime + at, D = 3.0;   // D = момент склейки (timeline.js TL.cut)
+    let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let k = 0; k < 14; k++) {                                     // 14 человек; первые 3 — сразу, остальные входят к 2.2 с
+      const P = 0.6 + rnd() * 0.24, ph = k === 0 ? 0.04 : rnd() * P * 0.6, on = k < 3 ? 0 : 0.25 + ((k - 3) / 10) * 1.95, vol = 0.55 + rnd() * 0.45;
+      for (let t = Math.max(ph, on); t < D - 0.03; t += P + (rnd() - 0.5) * 0.04) {   // период «плывёт» — не в ряд
+        const grow = Math.pow(Math.min(1, t / D), 1.6);               // по нарастающей: громкость каждого удара
+        const g = vol * (0.32 + 0.68 * grow) * (t < on + 0.35 ? (t - on) / 0.35 : 1);
+        this._crowdHit(bus, t0 + t, g);
+      }
+    }
+    // гул толпы: низкий шум, за 3 с раскрывается вверх (180 → 1100 Гц) и громче — «выше и громче»
+    const s = ctx.createBufferSource(); s.buffer = this.noise; s.loop = true;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.6; lp.frequency.setValueAtTime(160, t0); lp.frequency.exponentialRampToValueAtTime(1100, t0 + D);
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.8, t0 + D - 0.06); g.gain.setValueAtTime(0.8, t0 + D); g.gain.linearRampToValueAtTime(0, t0 + D + 0.03);
+    s.connect(lp); lp.connect(g); g.connect(bus); s.start(t0, 0.3); s.stop(t0 + D + 0.1);
+    // последние 0.5 с — ещё и «подъём» зала: низкий тон 55→42 Гц (в наушниках — масштаб)
+    const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(58, t0 + D - 0.6); o.frequency.exponentialRampToValueAtTime(40, t0 + D);
+    const og = ctx.createGain(); og.gain.setValueAtTime(0.0001, t0 + D - 0.6); og.gain.exponentialRampToValueAtTime(0.5, t0 + D - 0.02); og.gain.setValueAtTime(0.5, t0 + D); og.gain.linearRampToValueAtTime(0, t0 + D + 0.03);
+    o.connect(og); og.connect(bus); o.start(t0 + D - 0.6); o.stop(t0 + D + 0.1);
+    // склейка: всё обрывается за 30 мс (хвост зала остаётся — он после шины, в send)
+    bus.gain.setValueAtTime(1, t0 + D); bus.gain.linearRampToValueAtTime(0, t0 + D + 0.03); bus.gain.setValueAtTime(1, t0 + D + 0.6);
+  }
+  // один человек бьёт ногой о пол: глухой удар + дерево скамейки; t — абсолютное время
+  _crowdHit(bus, t, g) {
+    const ctx = this.ctx;
+    const osc = (type, f0, f1, ft, v, dec) => {
+      const o = ctx.createOscillator(); o.type = type;
+      o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + ft);
+      const gg = ctx.createGain(); gg.gain.setValueAtTime(0, t); gg.gain.linearRampToValueAtTime(v, t + 0.006); gg.gain.exponentialRampToValueAtTime(0.0001, t + dec);
+      o.connect(gg); gg.connect(bus); o.start(t); o.stop(t + dec + 0.05);
+    };
+    osc('sine', 72, 36, 0.25, 0.6 * g, 0.5);             // суб — наушники
+    osc('triangle', 150, 88, 0.1, 0.32 * g, 0.22);       // тело — динамик телефона
+    this._burst(bus, { gain: 0.42 * g, type: 'lowpass', freq: 210, q: 0.7, attack: 0.003, dur: 0.25, at: t - ctx.currentTime });   // пол
+    this._burst(bus, { gain: 0.15 * g, type: 'bandpass', freq: 520, q: 0.9, attack: 0.002, dur: 0.08, at: t - ctx.currentTime });  // дерево
+    this._burst(bus, { gain: 0.05 * g, type: 'bandpass', freq: 1500, q: 1.3, attack: 0.001, dur: 0.03, at: t - ctx.currentTime }); // стук
   }
 
   stomp(on, far = false) {

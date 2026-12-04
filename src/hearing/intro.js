@@ -11,7 +11,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { buildScene, ME_EYE, EYE_H, CHAIR_Z, ME_Z } from './scene.js';
+import { buildScene, ME_Z } from './scene.js';
 import { TL, seg, smooth, smoother, lerp, shake, ROBB_LINES, LAW_LINE } from './timeline.js';
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -96,8 +96,7 @@ export function createHearingIntro(canvas, opts = {}) {
   const lidC = curtain.uniforms.uLid, curt = curtain.uniforms.uCurtain;
 
   /* ── вспомогательные ── */
-  const baseTarget = V3(0.05, 1.08, -0.36);   // лицо Робба
-  const headBase = ME_EYE.clone();
+  // точки взгляда (лицо Робба, лицо адвоката, наши глаза) — S.robbFace/S.lawFace/S.ME_EYE: уточняются, когда загрузятся фигуры
   const camState = { yaw: 0, pitch: 0, roll: 0, bob: 0, fwd: 0 };
   const free = { yaw: 0, pitch: 0 };
   let freeOn = false, dragging = false, lastX = 0, lastY = 0;
@@ -139,12 +138,12 @@ export function createHearingIntro(canvas, opts = {}) {
     const s = smoother(seg(t, TL.slide0, TL.slide1));
     const Rw = R0.wrist.clone().lerp(V3(0.17, 0.765, ME_Z - 0.3), s);
     const Re = R0.elbow.clone().lerp(V3(0.25, 0.77, ME_Z - 0.17), s);
-    me.poseArm('R', Re, Rw, V3(0, -0.08, -1));
+    me.poseArm('L', Re, Rw, V3(0, -0.08, -1));     // arms.L (локально −x → мир +x) — наша ПРАВАЯ, цели со знаком +x
     // левая — кулак
     const f = smoother(seg(t, TL.fist0, TL.fist1));
     const Lw = L0.wrist.clone().lerp(V3(-0.17, 0.78, ME_Z - 0.36), f * 0.6);
     const Le = L0.elbow.clone().lerp(V3(-0.24, 0.77, ME_Z - 0.17), f * 0.6);
-    me.poseArm('L', Le, Lw, V3(0, -0.08, -1));
+    me.poseArm('R', Le, Lw, V3(0, -0.08, -1));     // arms.R (мир −x) — наша ЛЕВАЯ (кулак), цели со знаком −x
     // пальцы правой — лёгкое шевеление при движении, левой — по очереди в кулак
     const wig = Math.sin(t * 5.1) * 0.06;
     for (let i = 0; i < 4; i++) {
@@ -160,33 +159,22 @@ export function createHearingIntro(canvas, opts = {}) {
     R.hand.thumb(0.1 + 0.1 * s);
   }
 
-  /* ── топот: 3 толчка, камера дёргается вниз и в сторону, как будто по полу кто-то бьёт ── */
-  let stompLid = 0, firstPerson = false, seekHold = false, started = false, t0 = 0;
-  function lid0(t) { return 0.94 * (1 - smooth(seg(t, TL.stompEnd - 0.2, TL.stompEnd + 0.7))); }
-  function stomp(t) {
-    let k = 0, side = 0;
-    for (const t0s of [TL.stomp0 + 0.05, TL.stomp1, TL.stomp2]) {
-      const dt = t - t0s;
-      if (dt >= 0 && dt < 0.9) {
-        const env = Math.exp(-dt * 6.5) * (1 - Math.exp(-dt * 60));
-        k = Math.max(k, env); side = Math.sin(dt * 26) * env;
-      }
-    }
-    camState.bob = -0.05 * k;
-    camState.roll = side * 0.02;
-    // до 3 с: веки почти сомкнуты, каждый удар на мгновение приоткрывает (0.9 → 0.35) и снова закрывает
-    const inStomp = t < TL.stompEnd;
-    const open = inStomp ? 0.94 - 0.42 * k : 0;
-    stompLid = inStomp ? open : lid0(t);            // после 3 с — плавно открываем до нуля
-    pulse.value = k * (inStomp ? 1 : 0);
+  let stompLid = 0, firstPerson = false, seekHold = false, started = false, t0 = 0;   // stompLid не используется: толпа идёт на чёрном (dbg() его читает)
+
+  /* ── морг Робба и адвоката «между делом»: раз в 2.6–5 с, по 0.17 с (детерминированно от t) ── */
+  const hash01 = (n) => { const x = Math.sin(n * 12.9898 + 78.233) * 43758.5453; return x - Math.floor(x); };
+  function idleBlink(t, seed) {
+    let tn = seed, k = 0, v = 0;
+    while (tn < t + 0.3 && k < 40) { const ph = (t - tn) / 0.17; if (ph > 0 && ph < 1) v = Math.max(v, Math.sin(ph * Math.PI)); tn += 2.6 + 2.4 * hash01(k + seed * 7); k++; }
+    return v;
   }
 
   /* ── дыхание ── */
   function breathe(t) {
     const b = Math.sin(t * 1.25) * 0.5 + 0.5;
-    S.me.upper.rotation.x = -0.02 + b * 0.012;
-    S.law.upper.rotation.x = Math.sin(t * 0.9 + 1) * 0.006;
-    S.robb.upper.rotation.x = 0.5 + Math.sin(t * 1.1 + 2) * 0.006;
+    S.me.upper.rotation.x = 0.1 + b * 0.012;          // слегка подаётся вперёд (руки на столе)
+    S.law.upper.rotation.x = 0.3 + Math.sin(t * 0.9 + 1) * 0.006;   // наклон как в scene.js (0.3) — иначе breathing его обнуляет
+    S.robb.upper.rotation.x = 0.42 + Math.sin(t * 1.1 + 2) * 0.006;   // наклон как в scene.js (0.42) — иначе breathing его меняет
   }
 
   /* ── субтитры (звука нет — текстом) ── */
@@ -222,45 +210,53 @@ export function createHearingIntro(canvas, opts = {}) {
      До start()/seek() не рисуем — на экране входа сайт рисует небо, второй контекст не грузим ── */
   function frame(now) {
     raf = requestAnimationFrame(frame);
-    if (!started) return;
+    if (!started || !S.robb) return;
     if (!dbg.freeze && !seekHold) curT = (now - t0) / 1000;
     const t = curT;
     if (state === 'playing' && opts.onClosed && t >= TL.close0) { state = 'closing'; closeT0 = now; }   // сайт: после «нет» — веки; прототип — свободный обзор
     if (state === 'closing') { closeK = hold.close != null ? hold.close : smoother((now - closeT0) / CLOSE_MS); if (closeK >= 1) { state = 'closed'; emit('onClosed'); } }
     if (state === 'opening') { openK = hold.open != null ? hold.open : smoother((now - openT0) / openMs); if (openK >= 1) { state = 'done'; emit('onOpened'); } }
     const after = state !== 'playing' && state !== 'idle';        // после «нет»: веки смыкаются / сомкнуты / открываются
-    stomp(t); robbTalk(t); animateHands(t); breathe(t);
+    robbTalk(t); animateHands(t); breathe(t);
+    // Оппенгеймер (виден спереди до врезки): до морга смотрит «сквозь» — вниз-вперёд, после морга поднимает глаза на Робба
+    { const lk = smooth(seg(t, TL.blink1 - 0.1, TL.blink1 + 0.9)); S.me.lookAtWorld(V3(0.03, -0.06 - 0.34 * (1 - lk), -1)); }
+    S.robb.setBlink(idleBlink(t, 0.9)); S.law.setBlink(idleBlink(t, 2.3));   // живые люди: моргают и в паузах
     if (state === 'playing' || state === 'idle') captions(t);
-    if (dbg.freeze) { S.robb.head.quaternion.copy(S.robb.headBaseQ); S.robb.upper.rotation.x = 0; S.robb.head.position.y = 0.6; }
+    if (dbg.freeze) { S.robb.head.quaternion.copy(S.robb.headBaseQ); S.robb.upper.rotation.x = 0; }
     // ── камера ──
     const g = smoother(seg(t, TL.gaze0, TL.gaze1));        // взгляд падает на стол
     const back = smoother(seg(t, TL.head0, TL.head1));     // поднимаем голову
-    let tgt = baseTarget.clone();
+    let tgt = S.robbFace.clone();
     const handW = S.me.arms.L.wrist.getWorldPosition(V3(0, 0, 0));   // наша правая
     tgt.lerp(handW.clone().add(V3(0.02, 0.03, -0.04)), g * (1 - back));
     // после «нет» — взгляд возвращается на Робба; на фразе адвоката (17.1–19.2) — короткий взгляд на него
     const toLaw = smooth(seg(t, TL.head1 - 0.3, TL.head1 + 0.3)) * (1 - smooth(seg(t, TL.no1 - 0.2, TL.no1 + 0.6)));
-    tgt.lerp(V3(0.95, 1.06, CHAIR_Z - 0.02), toLaw * 0.9);
+    tgt.lerp(S.lawFace, toLaw * 0.9);
     // «нет»: лёгкое покачивание головы по yaw
     const nk = shake(seg(t, TL.no0, TL.no1));
     const st = Math.sin(t * 1.1) * 0.004;
-    if (dbg.on) { camera.position.copy(dbg.pos); camera.lookAt(dbg.tgt); lid.value = 0; fade.value = 0; stompLid = 0; }
+    if (dbg.on) { camera.position.copy(dbg.pos); camera.lookAt(dbg.tgt); lid.value = 0; fade.value = 0; }
     else {
-      // третье лицо: за правым плечом Оппенгеймера, чуть сверху; на второй фразе — влетаем в его глаза
-      const third = V3(0.42, EYE_H + 0.32, ME_Z + 0.62);
-      const thirdTgt = V3(0.05, 1.0, -0.5);
-      const wk = smoother(seg(t, TL.wake0, TL.wake1));
-      const eye = headBase.clone().add(V3(st + Math.sin(t * 0.9) * 0.004, camState.bob + Math.sin(t * 1.25) * 0.003, 0));
-      camera.position.copy(third).lerp(eye, wk);
-      // небольшое покачивание «съёмки с руки» в третьем лице
-      if (wk < 1) camera.position.add(V3(Math.sin(t * 0.7) * 0.01, Math.sin(t * 0.9) * 0.008, 0).multiplyScalar(1 - wk));
-      const look = thirdTgt.clone().lerp(tgt, wk);
-      camera.lookAt(look);
-      // тело Оппенгеймера исчезает, когда камера почти в голове (иначе — изнутри торса)
-      const fp = wk > 0.72;
-      if (fp !== firstPerson) { firstPerson = fp; S.me.setFirstPerson(fp); }
-      // в третьем лице век нет (кроме стомп-пульса)
-      if (wk < 1) { stompLid *= wk; }
+      // до склейки (TL.cut) — чёрный; на склейке — жёстко, без вспышки: Оппенгеймер крупно, спереди (камера как бы
+      // на месте Робба, чуть сбоку и выше) — он моргает. На второй фразе камера налетает на лицо и в 6.3 с врезкой
+      // становится его глазами (первое лицо); движение продолжается за склейкой (+5 см → 0), чтобы не было «ступеньки»
+      const front = V3(0.28, S.EYE_H + 0.02, -0.22), frontTgt = S.ME_EYE.clone().add(V3(0, -0.02, 0));   // ~16° от оси: меньше виден бок головы (смаз планарной проекции)
+      const cutEye = TL.wake1 - 0.5;                                           // 6.3 — врезка в глаза
+      const push = smoother(seg(t, TL.wake0, cutEye));                         // налёт на лицо 5.5–6.3
+      const eye = S.ME_EYE.clone().add(V3(st + Math.sin(t * 0.9) * 0.004, camState.bob + Math.sin(t * 1.25) * 0.003, 0));
+      const fp = t >= cutEye;
+      if (!fp) {
+        camera.position.copy(front).lerp(S.ME_EYE, push * 0.62);              // 0.62 → ~34 см от глаз: ближе — портрет на сетке уже «плывёт»
+        camera.position.add(V3(Math.sin(t * 0.7) * 0.01, Math.sin(t * 0.9) * 0.008, 0).multiplyScalar(1 - push));   // «с руки»
+        camera.lookAt(frontTgt);
+      } else {
+        const settle = smoother(seg(t, cutEye, TL.wake1));
+        const back = front.clone().sub(S.ME_EYE).normalize();
+        camera.position.copy(eye).add(back.multiplyScalar(0.05 * (1 - settle)));
+        camera.lookAt(tgt);
+      }
+      if (fp !== firstPerson) { firstPerson = fp; S.me.setFirstPerson(fp); }  // в первом лице тело скрыто, руки остались
+      fade.value = t < TL.cut ? 1 : 0;                                          // жёсткая склейка: чёрный → комната, без вспышки
     }
     if (nk !== 0) camera.rotateY(nk * 0.05);
     camera.rotateZ(camState.roll);
@@ -275,8 +271,11 @@ export function createHearingIntro(canvas, opts = {}) {
     } else {
       // морг (веки) — только на морге
       const cl = seg(t, TL.blink0, TL.blink0 + 0.42), op = seg(t, TL.blink0 + 0.5, TL.blink1);
-      const bl = Math.max(smooth(cl), 1 - smoother(op));
-      let l = Math.max(stompLid, t > TL.blink0 - 0.02 && t < TL.blink1 + 0.05 ? bl : 0);
+      const bl = smooth(cl) * (1 - smoother(op));               // закрыться (0.42 с) → открыться (0.5 с); было max() — после закрытия оставалось 1 до конца окна
+      // морг Оппенгеймера в третьем лице: на 2-й фразе Робба камера ещё сзади — веко на портрете видно, шторок нет
+      const lidK = 0;                                               // шторок на морге нет: морг виден на лице (веко на портрете), камера смотрит на него
+      S.me.setBlink(bl);                                         // и на портрете «me» (в 3-м лице, если камера увидит его лицо)
+      let l = Math.max(stompLid, lidK);
       if (state === 'closing' || state === 'closed') l = Math.max(l, closeK);
       if (state === 'opening' || state === 'done') l = 1 - openK;
       lid.value = l; lidC.value = l;
@@ -287,7 +286,6 @@ export function createHearingIntro(canvas, opts = {}) {
       blurAmt.value = 1.1 * ck;
       focus.value = lerp(1.0, 0.8, gazeDown) + 0.05 * Math.sin(t * 0.6) - 0.15 * ck;
       vig.value = 1.15 + 0.3 * gazeDown + 0.5 * ck;
-      fade.value = t < 0.8 ? 1 - smooth(seg(t, 0, 0.6)) : 0;
     }
     composer.render();
   }
@@ -297,6 +295,7 @@ export function createHearingIntro(canvas, opts = {}) {
        до нуля кадр просто чёрный, первый удар топота не прячется под уходящей кнопкой */
     start(delay = 0) {
       if (state !== 'idle') return;
+      if (!S.robb) { S.people.then(() => api.start(delay), () => {}); return; }   // фигуры ещё грузятся — стартуем по готовности
       started = true; t0 = performance.now() + delay; state = 'playing';
       canvas.style.visibility = 'visible';
       if (opts.interactive) setTimeout(() => { freeOn = true; if (opts.hint) opts.hint.style.opacity = 1; }, TL.free * 1000);
@@ -323,7 +322,7 @@ export function createHearingIntro(canvas, opts = {}) {
       renderer.dispose(); renderer.forceContextLoss();
     },
     /* отладка/скриншоты — как в прототипе */
-    seek(t) { curT = t; t0 = performance.now() - t * 1000; started = true; seekHold = true; canvas.style.visibility = 'visible'; },
+    seek(t) { if (state === 'idle') state = 'playing'; curT = t; t0 = performance.now() - t * 1000; started = true; seekHold = true; canvas.style.visibility = 'visible'; },
     play() { seekHold = false; t0 = performance.now() - curT * 1000; },
     free(v) { freeOn = v; },
     freeze(v) { dbg.freeze = v; },
@@ -336,7 +335,7 @@ export function createHearingIntro(canvas, opts = {}) {
     },
     dbgMine() {
       const m = S.me; const out = { upper: [], group: [] };
-      for (const o of m.upper.children) out.upper.push([o.type, o.geometry ? o.geometry.type : '', o.visible, o.position.toArray().map(v => +v.toFixed(2))]);
+      for (const o of (m.upper.children || [])) out.upper.push([o.type, o.geometry ? o.geometry.type : '', o.visible, o.position.toArray().map(v => +v.toFixed(2))]);
       for (const o of m.group.children) out.group.push([o.type, o.geometry ? o.geometry.type : '', o.visible]);
       out.cam = camera.position.toArray().map(v => +v.toFixed(2));
       return out;
@@ -356,6 +355,8 @@ export function createHearingIntro(canvas, opts = {}) {
     dbg() { return { t: curT, state, lid: lid.value, stompLid, fade: fade.value, pulse: pulse.value, bob: camState.bob, focus: focus.value, vig: vig.value, blur: blurAmt.value, curtain: curt.value }; },
     get t() { return curT; },
     get state() { return state; },
+    ready: S.people,                                            // промис: фигуры загружены и расставлены
+    scene: S,
   };
   frame(performance.now());
   return api;

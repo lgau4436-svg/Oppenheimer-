@@ -209,6 +209,7 @@ export function buildRoom(scene, renderer) {
   const hemi = new THREE.HemisphereLight(0xeef2f4, 0x6a5a48, 0.7); root.add(hemi);
   root.add(new THREE.AmbientLight(0xd4d6cc, 0.35));
   const face = new THREE.DirectionalLight(0xf4ecdd, 0.55); face.position.set(0.3, 1.6, 2.4); face.target.position.set(0, 1.0, -0.6); root.add(face); root.add(face.target);
+  const face2 = new THREE.DirectionalLight(0xf4ecdd, 0.7); face2.position.set(0.25, 1.55, -1.8); face2.target.position.set(0, 1.05, 0.6); root.add(face2); root.add(face2.target);   // контр-заполнение: лицо Оппенгеймера (смотрит на −z) иначе в тени
   const ceilFill = new THREE.DirectionalLight(0xfff6ea, 0.5); ceilFill.position.set(0, H, 0.2); ceilFill.target.position.set(0, 0, 0); root.add(ceilFill); root.add(ceilFill.target);
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -242,7 +243,7 @@ export function buildRoom(scene, renderer) {
 
   pitcher(-0.55, -0.05); pitcher(0.62, 0.05);
   ashtray(-0.15, -0.2); ashtray(0.3, 0.22); ashtray(-0.95, 0.1);
-  glass(0.05, -0.12); glass(0.42, -0.3); glass(-0.4, -0.3); glass(0.78, 0.3); glass(-0.2, 0.3); glass(-0.85, -0.28); glass(1.1, -0.05, false);
+  glass(0.05, -0.12); glass(0.42, -0.3); glass(-0.4, -0.3); glass(0.78, 0.3); glass(-0.46, 0.26); glass(-0.85, -0.28); glass(1.26, -0.05, false);   // (-0.2,0.3) — стоял сквозь левое предплечье Оппенгеймера
   sheet(0.05, -0.17, 0.08, 3); sheet(-0.75, -0.2, -0.3, 2); sheet(0.75, -0.2, 0.5, 2);   // перед Роббом и пустыми местами
   sheet(0.0, 0.17, 0.0, 2); sheet(-0.75, 0.22, 0.25, 1);                                 // перед нами
   const folderStack = new THREE.Group(); folderStack.position.set(0.72, 0, 0.18); folderStack.rotation.y = -0.2; props.add(folderStack);

@@ -17,6 +17,11 @@ if (/assets\/h\//.test(js)) throw new Error('в бандле остался вн
 // PBR-текстуры комнаты (hearing/texpaths.js): то же самое — '../assets/tex/NAME.jpg' → data-URI
 for (const f of readdirSync('assets/tex').filter((n) => n.endsWith('.jpg'))) js = js.split(`../assets/tex/${f}`).join(`data:image/jpeg;base64,${b64(`assets/tex/${f}`)}`);
 if (/assets\/tex\//.test(js)) throw new Error('в бандле остался внешний путь к текстурам комнаты (assets/tex/)');
+// люди (hearing/pplpaths.js): '../assets/ppl/out/NAME.jpg|png' и '../assets/models/man.glb' → data-URI
+for (const f of readdirSync('assets/ppl/out').filter((n) => /\.(jpg|png|webp)$/.test(n))) { const uri = `data:${f.endsWith('.png') ? 'image/png' : f.endsWith('.webp') ? 'image/webp' : 'image/jpeg'};base64,${b64(`assets/ppl/out/${f}`)}`; js = js.split(`../assets/ppl/out/${f}`).join(uri); }
+if (/assets\/ppl\//.test(js)) throw new Error('в бандле остался внешний путь к текстурам людей (assets/ppl/)');
+js = js.split('../assets/models/man.glb').join(`data:model/gltf-binary;base64,${b64('assets/models/man.glb')}`);
+if (/assets\/models\//.test(js)) throw new Error('в бандле остался внешний путь к модели человека (assets/models/)');
 
 if (/<\/script|<\/style|<script|<!--/i.test(js)) throw new Error('в бандле есть недопустимые для inline-скрипта последовательности');
 

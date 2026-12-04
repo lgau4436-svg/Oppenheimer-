@@ -807,13 +807,15 @@ function prepareHearing() {
   } catch (e) { console.error('3D-вступление не собралось — будет сразу пролог', e); hearingReady = false; }
 }
 setTimeout(() => { if (!started) prepareHearing(); }, 1500);   // пока пользователь читает экран входа — сцена и шейдеры уже готовы
-function runHearing(withSound) {
+async function runHearing(withSound) {
   if (hearingReady === null) prepareHearing();                 // нажали раньше, чем собралось, — собираем сейчас
   if (hearingReady === false) { startPrologue(withSound); return; }
   const h = hearingReady;
-  hearing = h; introActive = true; document.body.classList.add('intro'); window.__hearing = h;
+  try { await h.ready; }                                        // GLB людей + их текстуры (обычно уже готовы: сцена собирается заранее)
+  catch (e) { console.error('3D-фигуры не загрузились — будет сразу пролог', e); hearingReady = false; try { h.dispose(); } catch (_) {} startPrologue(withSound); return; }
+  hearing = h; introActive = true; document.body.classList.add('intro'); window.__hearing = h; window.__audio = audio;   // отладка (tools/sound-test.mjs)
   h.start(600);                                               // 0.6 с в чёрном — экран входа гаснет, потом первый удар
-  if (withSound) audio.introStomp(0.65);                      // три удара топота «как в фильме»: 0.65 / 1.65 / 2.65 с — в такт толчкам картинки
+  if (withSound) audio.introStomp(0.6);                       // толпа бьёт ногами о пол, 3 с по нарастающей — на чёрном; обрыв на склейке (TL.cut = 3.0)
   schedule(() => { if (h.state !== 'done') h.abandon(); }, 45000);   // страховка: кадры не идут — не висим в чёрном
 }
 async function begin(withSound) {

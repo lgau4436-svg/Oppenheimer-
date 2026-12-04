@@ -18,5 +18,8 @@ if (q.has('t')) {
 document.getElementById('start')?.addEventListener('click', () => {
   document.getElementById('start').remove();
   H.start();
+  // в прототипе нет звука: первые 3 с — чёрный экран (толпа бьёт ногами — звук на сайте); подсказываем, что это не зависание
+  const hint = document.getElementById('hint');
+  if (hint) { hint.textContent = '3 с — топот толпы на чёрном (звук — на сайте)'; hint.style.opacity = 1; setTimeout(() => { hint.style.opacity = 0; }, 2800); }
 });
 window.__hearing = H;
