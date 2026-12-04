@@ -485,7 +485,7 @@ async function playChapter(i) {
   const token = ++revealToken;
   const alive = () => token === revealToken;
   if (art.dataset.done) {                                     // глава уже прочитана — показываем сразу, без повторной печати
-    art.classList.add('text');
+    art.classList.add('text', 'instant');                       // v4.4: плотно, за 0.35 с (иначе полупрозрачная карточка «отмывается» диском)
     art.querySelectorAll('.ch, .w').forEach((e) => e.classList.add('on'));
     art.querySelectorAll('.doc, .q-who, .q-en, .src, .after, .doc-sign').forEach((e) => e.classList.add('on'));
     return;
@@ -568,9 +568,13 @@ function runFlash(i, back = false) {
     audio.setGeiger(2.6); audio.setPulse(150, 1.3);
     audio.riser();
   }, 1500);
+  schedule(() => {               // v4.4: перед взрывом мир гаснет в чёрное (1 с, вместе с riser) — и только тогда белое
+    blackout.style.transition = 'opacity 1s ease-in'; blackout.style.opacity = '1';
+  }, 1900);
   schedule(() => {
     flashEl.style.transition = 'none';
     flashEl.style.opacity = reduced ? '0.85' : '1';
+    blackout.style.transition = 'none'; blackout.style.opacity = '0';   // за белым экраном чёрное уже не нужно
     audio.silence(); audio.heartbeat(false); audio.setGeiger(0); audio.setPulse(0, 0);
     flare = null; sunDim = true; flashSeen = true;
     setSkyObject(true);           // за белым экраном солнца больше нет
@@ -589,7 +593,7 @@ function enterChapter(i) {
   const ch = chapters[i];
   clearTimers();
   revealToken++;
-  arts.forEach((a, k) => { a.classList.toggle('active', k === i); a.classList.remove('text'); });
+  arts.forEach((a, k) => { a.classList.toggle('active', k === i); a.classList.remove('text', 'instant'); });
   dots.forEach((d, k) => d.classList.toggle('on', k === i));
   $('#hint-next').classList.toggle('show', i === 0);
   if (prologue) finishPrologue();
@@ -989,9 +993,10 @@ setTimeout(() => { if (!started) prepareHearing(); }, 1500);   // пока по�
 async function runHearing(withSound) {
   if (hearingReady === null) prepareHearing();                 // нажали раньше, чем собралось, — собираем сейчас
   if (hearingReady === false) { startPrologue(withSound); return; }
+  document.body.classList.add('intro');                            // HUD/точки гаснут сразу при нажатии, не после загрузки GLB
   const h = hearingReady;
   try { await h.ready; }                                        // GLB людей + их текстуры (обычно уже готовы: сцена собирается заранее)
-  catch (e) { console.error('3D-фигуры не загрузились — будет сразу пролог', e); hearingReady = false; try { h.dispose(); } catch (_) {} startPrologue(withSound); return; }
+  catch (e) { console.error('3D-фигуры не загрузились — будет сразу пролог', e); hearingReady = false; document.body.classList.remove('intro'); try { h.dispose(); } catch (_) {} startPrologue(withSound); return; }
   hearing = h; introActive = true; document.body.classList.add('intro'); window.__hearing = h; window.__audio = audio;   // отладка (tools/sound-test.mjs)
   h.start(600);                                               // 0.6 с в чёрном — экран входа гаснет, потом первый удар
   if (withSound) audio.introStomp(0.6);                       // толпа бьёт ногами о пол, 3 с по нарастающей — на чёрном; обрыв на склейке (TL.cut = 3.0)
@@ -1000,6 +1005,7 @@ async function runHearing(withSound) {
 async function begin(withSound) {
   if (started) return;
   started = true;
+  document.body.classList.remove('pre');
   audio.setMuted(!withSound);
   audio.start();                                             // AudioContext — в жесте нажатия (iOS)
   updateSoundBtn();

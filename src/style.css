@@ -98,10 +98,12 @@ html, body {
 #stage { position: fixed; inset: 0; z-index: 4; }
 .chapter {
   position: absolute; inset: 0; display: grid; grid-template-columns: 1fr 1fr; align-items: center;
-  opacity: 0; pointer-events: none; transition: opacity 1s ease, visibility 0s linear 1s;
+  opacity: 0; pointer-events: none; transition: opacity .35s ease, visibility 0s linear .35s;   // v4.4: уходящая глава гаснет быстро (было 1 с — две карточки полупрозрачны и тексты «отмывались» друг сквозь друга)
   touch-action: pan-y; visibility: hidden;                      // неактивные главы не композитятся (на телефоне чёрные «плиты» поверх дыры)
 }
 .chapter.active { opacity: 1; pointer-events: auto; visibility: visible; transition: opacity 1s ease, visibility 0s; }
+.chapter.active.instant { transition: opacity .35s ease, visibility 0s; }   // v4.4: возврат к прочитанной главе — карточка встаёт плотно сразу, а не «отмывается» диском 1.4 с
+.chapter.instant .panel { transition: opacity .35s ease; }
 .chapter[data-side="left"] .panel { grid-column: 1; margin-left: 6vw; justify-self: start; }
 .chapter[data-side="right"] .panel { grid-column: 2; margin-right: 6vw; justify-self: end; }
 .chapter[data-side="center"] { grid-template-columns: 1fr; }
@@ -214,6 +216,7 @@ html, body {
 #prologue img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 #pro-eye { opacity: 0; }
 body.lobby #hud, body.lobby #progress, body.lobby #hint-next, body.lobby .chapter.active { opacity: 0 !important; pointer-events: none; }
+body.pre #hud, body.pre #progress { opacity: 0 !important; pointer-events: none; }   /* v4.4: экран входа — без кнопок HUD и точек глав (появляются с началом истории) */
 body.pro #progress, body.pro #hint-next { opacity: 0; }
 
 /* пролог: никакого интерфейса — только кадр */
