@@ -15,8 +15,11 @@ const audio = new Soundscape();
 
 /* ───────────────────────── renderer / scene ───────────────────────── */
 const canvas = $('#sky');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+// телефон: без MSAA и с dpr ≤ 1.5 — главный рендер (весь экран, dpr 2 с MSAA) грел телефон в главах с дырой;
+// сама дыра рисуется в свой уменьшенный буфер (blackhole.js), там сглаживание не нужно
+const coarse0 = matchMedia('(pointer: coarse)').matches || innerWidth < 900;
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !coarse0, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, coarse0 ? 1.5 : 2));
 renderer.setSize(innerWidth, innerHeight, false);
 
 const scene = new THREE.Scene();

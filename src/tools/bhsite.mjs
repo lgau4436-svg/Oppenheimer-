@@ -22,7 +22,8 @@ await page.evaluate(() => { const g = document.getElementById('gate'); if (g) g.
 const ov = process.argv[7] ? JSON.parse(process.argv[7]) : {};
 if (Object.keys(ov).length) { await page.evaluate((o) => { for (const k in o) window.__sky.bh.uniforms[k].value = o[k]; }, ov); console.log('uniforms ←', JSON.stringify(ov)); }
 for (const c of chapters) {
-  await page.evaluate((x) => { window.__sky.setHole(1); window.__sky.setDisk(1); window.__sky.go(x); document.querySelectorAll('.chapter').forEach((a) => a.classList.remove('active', 'text')); }, c);
+  if (c < 0) await page.evaluate(() => { window.__sky.eyeView(); window.__sky.setHole(1); window.__sky.setDisk(1); });   // −1 = пролог: камера у глаза, дыра в зрачке
+  else await page.evaluate((x) => { window.__sky.setHole(1); window.__sky.setDisk(1); window.__sky.go(x); document.querySelectorAll('.chapter').forEach((a) => a.classList.remove('active', 'text')); }, c);
   await page.evaluate(() => { document.querySelectorAll('.chapter').forEach((a) => a.classList.remove('active', 'text')); document.getElementById('hint-next').style.display = 'none'; });
   await page.waitForTimeout(600);
   await page.evaluate(() => { window.__sky.snap(); });
