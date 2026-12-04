@@ -23,7 +23,7 @@ export function createHearingIntro(canvas, opts = {}) {
   renderer.setPixelRatio(Math.min(devicePixelRatio, IS_PHONE ? 1.5 : 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = 1.12;
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(56, 1, 0.03, 30);
@@ -32,7 +32,7 @@ export function createHearingIntro(canvas, opts = {}) {
   /* ── постобработка: bloom + виньетка + «веки» (чёрные шторки) + расфокус + лёгкое зерно ── */
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.28, 0.6, 0.9);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.2, 0.5, 1.1);
   composer.addPass(bloom);
   const grade = new ShaderPass({
     name: 'GradePass',

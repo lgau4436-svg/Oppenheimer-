@@ -1,6 +1,6 @@
 // Собирает один самодостаточный HTML: стили, шрифт, картинки (base64) и JS-бандл внутри.
 // Замены — только через функции: в минифицированном коде встречаются `$&`, `$'` и т.п.
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
 
 let html = readFileSync('index.html', 'utf8');
 let css = readFileSync('style.css', 'utf8');
@@ -14,6 +14,9 @@ for (const f of ['pro-wide.jpg', 'pro-eye.jpg', 'field.jpg']) html = html.replac
 // лица для 3D-вступления (hearing/faces.js): в прототипе это файлы '../assets/h/…', рядом с одним HTML их нет — data-URI
 for (const f of ['robb_face', 'lawyer_face', 'opp_face']) js = js.split(`../assets/h/${f}.jpg`).join(`data:image/jpeg;base64,${b64(`assets/h/${f}.jpg`)}`);
 if (/assets\/h\//.test(js)) throw new Error('в бандле остался внешний путь к лицам (assets/h/)');
+// PBR-текстуры комнаты (hearing/texpaths.js): то же самое — '../assets/tex/NAME.jpg' → data-URI
+for (const f of readdirSync('assets/tex').filter((n) => n.endsWith('.jpg'))) js = js.split(`../assets/tex/${f}`).join(`data:image/jpeg;base64,${b64(`assets/tex/${f}`)}`);
+if (/assets\/tex\//.test(js)) throw new Error('в бандле остался внешний путь к текстурам комнаты (assets/tex/)');
 
 if (/<\/script|<\/style|<script|<!--/i.test(js)) throw new Error('в бандле есть недопустимые для inline-скрипта последовательности');
 

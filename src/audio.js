@@ -545,6 +545,35 @@ export class Soundscape {
       o2.connect(g2); g2.connect(bus); o2.start(t + at); o2.stop(t + at + 0.14);
     }
   }
+  // вступление (комната допроса): три удара топота «как в фильме» — огромный глухой удар в тишине, с хвостом зала.
+  // at — задержка от вызова (с), удары через 1.0 с — в такт зрительным толчкам (hearing/timeline.js: 0.05 / 1.0 / 2.0)
+  introStomp(at = 0) {
+    const ctx = this.ctx; if (!ctx || this.muted) return;
+    if (!this.introBus) {
+      this.introBus = ctx.createGain(); this.introBus.gain.value = 0.7;
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3200;
+      this.introBus.connect(lp); lp.connect(this.master); lp.connect(this.send);   // send — «кинозал», хвост 2.4 с
+    }
+    const bus = this.introBus;
+    [0, 1.0, 2.0].forEach((d, i) => {
+      const t = ctx.currentTime + at + d, vol = i === 2 ? 1.1 : 1;
+      const osc = (type, f0, f1, ft, v, dec) => {            // удар: быстрая просадка высоты + экспоненциальный спад
+        const o = ctx.createOscillator(); o.type = type;
+        o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + ft);
+        const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dec);
+        o.connect(g); g.connect(bus); o.start(t); o.stop(t + dec + 0.05);
+      };
+      osc('sine', 64, 30, 0.3, 0.9 * vol, 0.6);            // суб — для наушников
+      osc('triangle', 140, 78, 0.14, 0.55 * vol, 0.42);    // тело — слышно на динамике телефона
+      osc('square', 210, 120, 0.08, 0.07 * vol, 0.12);     // обертон-«щелчок» пола
+      this._burst(bus, { gain: 0.55 * vol, type: 'lowpass', freq: 260, q: 0.7, attack: 0.004, dur: 0.3, at: at + d });      // пол
+      this._burst(bus, { gain: 0.22 * vol, type: 'bandpass', freq: 620, q: 0.9, attack: 0.003, dur: 0.09, at: at + d });    // дерево
+      this._burst(bus, { gain: 0.10 * vol, type: 'bandpass', freq: 1700, q: 1.4, attack: 0.002, dur: 0.03, at: at + d });   // стук
+      this._burst(bus, { gain: 0.40 * vol, type: 'lowpass', freq: 140, q: 0.5, attack: 0.04, dur: 1.8, at: at + d });       // гул комнаты
+    });
+  }
+
   stomp(on, far = false) {
     this.stompOn = !!on; this.stompFar = !!far;
     if (!this.ctx) return;

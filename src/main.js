@@ -194,6 +194,7 @@ function makePlanet({ radius, color, rough = 0.85, metal = 0.05, atmo, atmoPower
 const ringed = makePlanet({ radius: 24, color: 0x6b7386, rough: 0.8, atmo: 0x9fb6d8, atmoPower: 3.0, atmoInt: 0.9, ring: { inner: 32, outer: 54, color: 0xcbbfae, opacity: 0.75, tilt: 0.3 } });
 ringed.position.set(-95, 16, -560);
 ringed.rotation.z = 0.25;
+ringed.visible = false;   // «Сатурн» лез в кадр почти каждой главы (правка пользователя) — убран
 const moon = makePlanet({ radius: 3, color: 0x9aa3b0, rough: 0.95, atmo: 0xbfd4ff, atmoPower: 3.5, atmoInt: 0.8 });
 moon.position.set(-30, 12, -135);
 const dark = makePlanet({ radius: 12, color: 0x7a5a48, rough: 0.9, atmo: 0xff9a6a, atmoPower: 4.0, atmoInt: 0.5 });
@@ -812,17 +813,20 @@ function runHearing(withSound) {
   const h = hearingReady;
   hearing = h; introActive = true; document.body.classList.add('intro'); window.__hearing = h;
   h.start(600);                                               // 0.6 с в чёрном — экран входа гаснет, потом первый удар
+  if (withSound) audio.introStomp(0.65);                      // три удара топота «как в фильме»: 0.65 / 1.65 / 2.65 с — в такт толчкам картинки
   schedule(() => { if (h.state !== 'done') h.abandon(); }, 45000);   // страховка: кадры не идут — не висим в чёрном
 }
-function begin(withSound) {
+async function begin(withSound) {
   if (started) return;
   started = true;
   audio.setMuted(!withSound);
-  if (withSound && typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-    try { DeviceOrientationEvent.requestPermission().catch(() => {}); } catch (e) {}
-  }
-  audio.start();
+  audio.start();                                             // AudioContext — в жесте нажатия (iOS)
   updateSoundBtn();
+  if (withSound && typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+    // диалог гироскопа — ДО вступления: пока он висит, страница стоит, и иначе первые удары топота теряются
+    try { await Promise.race([DeviceOrientationEvent.requestPermission(), wait(8000)]); } catch (e) {}
+    audio.start();                                           // после системного диалога контекст мог встать на паузу — будим
+  }
   const gate = $('#gate');
   gate.classList.add('hidden');
   setTimeout(() => gate.remove(), 1400);

@@ -33,7 +33,7 @@ html, body {
 }
 #grain {
   position: fixed; inset: -50%; width: 200%; height: 200%; pointer-events: none; z-index: 3;
-  opacity: .07; mix-blend-mode: screen;
+  opacity: .07; mix-blend-mode: screen; 
   background-image: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .7 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   animation: grain 1.4s steps(6) infinite;
 }
@@ -236,3 +236,10 @@ body.intro #hud, body.intro #progress, body.intro #hint-next { opacity: 0 !impor
 #lobby-hint { position: fixed; left: 0; right: 0; bottom: 5vh; text-align: center; font-size: 10.5px; letter-spacing: .3em; color: rgba(255,255,255,.55); z-index: 31; opacity: 0; pointer-events: none; text-transform: uppercase; }
 body.lobby #lobby-hint { animation: lobbyhint 2s ease 18s forwards; }
 @keyframes lobbyhint { to { opacity: .55; } }
+
+/* телефон: SVG-фильтр мела и mix-blend-mode зерна заставляют iOS перерисовывать всю страницу каждый кадр —
+   с 3–4-й главы это складывается в «всё хуже и хуже». Убираем то и другое (вид почти тот же) */
+@media (pointer: coarse) {
+  .chalk { filter: none; }
+  #grain { mix-blend-mode: normal; opacity: .05; }
+}

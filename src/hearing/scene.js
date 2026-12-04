@@ -20,9 +20,11 @@ export function buildScene(scene, renderer) {
   scene.fog = new THREE.FogExp2(0x23241f, 0.035);
   const mats = buildRoom(scene, renderer);
   buildLongTable(scene, mats);
-  for (let i = 0; i < 3; i++) buildChair(scene, mats, -0.75 + i * 0.75, -CHAIR_Z, 0);
-  for (let i = 0; i < 3; i++) buildChair(scene, mats, -0.75 + i * 0.75, CHAIR_Z, Math.PI);
-  scene.children[scene.children.length - 1].position.x = 0.95;   // стул адвоката — под ним
+  // стулья: ry = куда смотрит сидящий (спинка — за спиной). Дальняя сторона — на нас, наша — на Робба; стул адвоката повёрнут как он сам
+  for (const x of [-0.75, 0.05, 0.75]) buildChair(scene, mats, x, -CHAIR_Z, 0);
+  buildChair(scene, mats, -0.75, CHAIR_Z, Math.PI);                       // пустой, слева от нас
+  buildChair(scene, mats, 0, CHAIR_Z, Math.PI);                           // наш
+  buildChair(scene, mats, 0.95, CHAIR_Z, Math.PI - 0.35);                 // адвоката — развёрнут вместе с ним
   buildPapers(scene, mats, 0.98, 0.22, -0.08);
 
   /* ── Робб (прокурор): напротив, наклонён вперёд, оба локтя на столе ── */

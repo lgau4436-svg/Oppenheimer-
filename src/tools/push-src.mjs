@@ -18,7 +18,8 @@ const INCLUDE = [
   'tools/build-single.mjs', 'tools/publish-github.mjs', 'tools/push-src.mjs', 'tools/shot17.mjs', 'tools/shot20.mjs', 'tools/shot23.mjs', 'tools/shot24.mjs', 'tools/sweep.mjs', 'tools/lobby.mjs',
   'tools/hearing-shots.mjs', 'tools/hearing-start-test.mjs', 'serve-hearing.py',
   // 3D-вступление (комната допроса): прототип + библиотека кадра, лица, постобработка из vendor/addons
-  'hearing/index.html', 'hearing/main.js', 'hearing/intro.js', 'hearing/scene.js', 'hearing/room.js', 'hearing/man.js', 'hearing/textures.js', 'hearing/timeline.js', 'hearing/faces.js', 'hearing/README.md',
+  'hearing/index.html', 'hearing/main.js', 'hearing/intro.js', 'hearing/scene.js', 'hearing/room.js', 'hearing/man.js', 'hearing/textures.js', 'hearing/timeline.js', 'hearing/faces.js', 'hearing/texpaths.js', 'hearing/README.md',
+  ...readdirSync('assets/tex').filter((f) => f.endsWith('.jpg')).map((f) => 'assets/tex/' + f),   // PBR-текстуры комнаты, Poly Haven CC0
   'assets/h/robb_face.jpg', 'assets/h/lawyer_face.jpg', 'assets/h/opp_face.jpg',
   ...readdirSync('vendor/addons', { recursive: true }).filter((f) => f.endsWith('.js')).map((f) => 'vendor/addons/' + f),
 ];
