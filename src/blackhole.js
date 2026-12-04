@@ -28,6 +28,7 @@ uniform sampler2D uTexDisc; // борозды диска — текстура и
 uniform float uTexMix;   // 0 — процедурные борозды, 1 — текстура модели
 uniform float uBeam;     // показатель доплер-усиления (асимметрия диска)
 uniform float uSkipNear; // 1 — ближнюю сторону диска рисует меш из GLB-модели (bhmodel.js), здесь только дальняя и дуги
+uniform float uSpin;     // угловая скорость диска (рад/с на 1 Rs): кеплеровская, ~ 1/r^1.2
 
 ${DISK_STREAK}
 
@@ -71,8 +72,8 @@ vec3 diskColor(vec3 p, vec3 v, float ll, out float alpha) {
   float streak = diskStreak(r, t, phi);
   // внешний край: без замкнутой «глазницы» — плотность тает на 5 Rs, рвётся шумом на клочья и пыль, нити истончаются
   float lr = log(r);
-  float wisp = fbm(vec2(lr * 9.0 + phi * 0.8, phi * 2.0), 4.0);
-  float wisp2 = vnoise(vec2(lr * 30.0 - phi * 1.5, phi * 5.0), 6.0);
+  float wisp = fbm(vec2(lr * 9.0 + sin(phi) * 0.8, phi * 0.1591549 * 4.0), 4.0);
+  float wisp2 = vnoise(vec2(lr * 30.0 - sin(phi) * 1.5, phi * 0.1591549 * 6.0), 6.0);   // обороты × клетки — поле периодично по углу, без шва
   float outer = smoothstep(0.36, 1.0, t);
   float dens = smoothstep(0.0, 0.04, t) * (1.0 - outer * (0.78 + 0.22 * wisp)) * (1.0 - 0.6 * outer * smoothstep(0.5, 0.95, wisp2));
   streak = mix(streak, pow(streak, 1.0 + 1.8 * outer) * (0.55 + 0.9 * wisp2), outer);
@@ -87,16 +88,17 @@ vec3 diskColor(vec3 p, vec3 v, float ll, out float alpha) {
   float hot = pow(1.0 - t, 1.6);
   // доплеровское пятно у нижне-левого края тени (ll — экранная направленность «вниз-влево» от дыры): белое, пересвеченное,
   // с bloom; хвост — богатая огненная плазма наружу вниз-влево (спека v4.0, п.3)
-  float flare = ll * (1.0 - smoothstep(0.0, 0.5, t)) * (0.55 + 0.45 * smoothstep(0.85, 1.5, doppler));
+  float flare = ll * (1.0 - smoothstep(0.0, 0.45, t)) * (0.55 + 0.45 * smoothstep(0.85, 1.5, doppler));
   float body;
   vec3 col = diskTint(t, doppler, gred, body);
   float outerC = smoothstep(0.35, 0.9, t);
-  col = mix(col, vec3(0.784, 0.294, 0.039), outerC * 0.55);      // наружу — густой янтарь/ржавчина, не белёсый
-  col = mix(col, vec3(0.29, 0.082, 0.016), smoothstep(0.75, 1.0, t) * 0.6);
-  float lum = uDisk * body * (0.22 + 1.3 * streak) * pow(doppler, uBeam) * (1.0 - 0.5 * under);
-  lum += uDisk * hot * hot * 0.45;                         // белая кромка у края тени
+  col = mix(col, vec3(1.0, 0.616, 0.110), outerC * 0.35);        // наружу — золото (v4.2: никакой бежевости)
+  col = mix(col, vec3(0.431, 0.114, 0.008), smoothstep(0.7, 1.0, t) * 0.7);   // самый край — жжёная медь
+  // яркость — только нитями: тёмные промежутки уходят почти в чёрное (контраст «космического пожара»), яркие нити — раскалённые
+  float lum = uDisk * body * (0.05 + 1.55 * streak + 1.1 * hot * hot) * pow(doppler, uBeam) * (1.0 - 0.5 * under);   // у края тени — белая раскалённая кромка независимо от нитей
   lum *= 1.0 + 0.9 * ll * outer;                           // хвост плазмы — вниз-влево
   lum += uDisk * flare * flare * 3.2;                      // белое пятно у нижне-левого края тени
+  col = mix(col, vec3(1.0, 0.92, 0.78), clamp((streak - 0.6) * 0.9, 0.0, 0.7));   // самые яркие нити — бело-золотые
   col = mix(col, vec3(1.0), clamp(flare * 1.6, 0.0, 1.0));
   alpha = clamp(dens * (0.7 + 0.3 * streak) * 1.5 * (1.0 - 0.4 * under) * (1.0 + 0.35 * ll * outer), 0.0, 1.0);
   return col * lum;
@@ -203,11 +205,11 @@ void main() {
   vec3 g = s(vec2(6.0, 0.0)) + s(vec2(-6.0, 0.0)) + s(vec2(0.0, 6.0)) + s(vec2(0.0, -6.0))
          + s(vec2(4.0, 4.0)) + s(vec2(-4.0, -4.0)) + s(vec2(4.0, -4.0)) + s(vec2(-4.0, 4.0));
   g *= 0.125;
-  c += max(g - 0.5, 0.0) * 0.7 * uBloom * smoothstep(0.0, 0.06, max(c.r, max(c.g, c.b)));   // внутрь чёрной тени свечение не затекает
+  c += max(g - 0.7, 0.0) * 0.6 * uBloom * smoothstep(0.0, 0.06, max(c.r, max(c.g, c.b)));   // внутрь чёрной тени свечение не затекает; порог 0.7 — дымка не заливает тело диска
   // широкий ореол вокруг пересвеченного (белое доплеровское пятно) — «линзовый» bloom
   vec3 g2 = s(vec2(16.0, 0.0)) + s(vec2(-16.0, 0.0)) + s(vec2(0.0, 16.0)) + s(vec2(0.0, -16.0))
          + s(vec2(11.0, 11.0)) + s(vec2(-11.0, -11.0)) + s(vec2(11.0, -11.0)) + s(vec2(-11.0, 11.0));
-  c += max(g2 * 0.125 - 0.6, 0.0) * 0.5 * uBloom * smoothstep(0.1, 0.5, max(c.r, max(c.g, c.b)));
+  c += max(g2 * 0.125 - 0.8, 0.0) * 0.45 * uBloom * smoothstep(0.1, 0.5, max(c.r, max(c.g, c.b)));
   gl_FragColor = vec4(max(c, 0.0), 1.0);
 }
 `;
@@ -230,6 +232,7 @@ export function createBlackHole(renderer, scene, opts) {
     uTexMix: { value: 0 },
     uBeam: { value: opts.beam ?? 1.6 },
     uSkipNear: { value: 0 },
+    uSpin: { value: 0.65 },
   };
   const mat = new THREE.ShaderMaterial({ uniforms, vertexShader: VERT, fragmentShader: FRAG, depthTest: false, depthWrite: false });
   const bhScene = new THREE.Scene();

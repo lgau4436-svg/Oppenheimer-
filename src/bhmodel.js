@@ -18,38 +18,51 @@ float vnoise(vec2 p, float py) {
 float fbm(vec2 p, float py) { float v = 0.0, a = 0.5; for (int i = 0; i < 3; i++) { v += a * vnoise(p, py); p = p * 2.0; py *= 2.0; a *= 0.5; } return v; }
 // r — в радиусах Шварцшильда, t — 0..1 по радиусу диска, phi — угол в плоскости диска
 float diskStreak(float r, float t, float phi) {
-  float a = (phi - uTime * 0.55 / pow(r, 1.5)) * 0.1591549;     // обороты; кеплеровское вращение — внутри быстрее
+  // кеплеровское вращение (v4.2): угловая скорость ~ 1/r^1.2 — внутренние кольца заметно быстрее наружных, узор срезается и закручивается
+  float w = uSpin / pow(r, 1.2);
+  float a = (phi - uTime * w) * 0.1591549;                       // обороты — сопутствующая координата слоя 1
+  float a2 = (phi - uTime * w * 0.82 + 1.9) * 0.1591549;         // слой 2: другая фаза и скорость — нити сливаются, срезаются, мерцают
   float lr = log(r);
   // двойной domain warp: нити плазмы закручены и спутаны, а не «расчёсаны»
-  float warp = fbm(vec2(lr * 8.0 + a * 0.7, a * 3.0), 3.0) - 0.5;
-  float warp2 = fbm(vec2(lr * 22.0 - a * 1.3, a * 5.0 + warp), 5.0) - 0.5;
-  float g1 = vnoise(vec2(lr * 110.0 + warp * 0.9 + warp2 * 0.3, a * 2.0 + warp * 0.25), 2.0);   // razor-thin нити
+  float warp = fbm(vec2(lr * 8.0 + sin(a * 6.2832) * 0.35, a * 3.0), 3.0) - 0.5;   // sin по обороту — warp периодичен по углу, без шва на ±π
+  float warp2 = fbm(vec2(lr * 22.0 - cos(a * 6.2832) * 0.65, a * 5.0 + warp), 5.0) - 0.5;
+  // сгустки плазмы — крупные яркие комья, плывут по потоку (6 и 9 клеток на оборот): без них диск — «пластинка», вращение которой не видно
+  float clump = fbm(vec2(lr * 7.0 + warp * 1.2, a * 6.0 + warp * 0.8), 6.0);
+  float clump2 = fbm(vec2(lr * 11.0 - warp2, a2 * 9.0 + warp2 * 0.6), 9.0);
+  float hot = pow(clump, 2.0) * 1.6 + pow(clump2, 2.0) * 1.1;    // 0..~1.3
+  // razor-thin нити: частые по радиусу, долгие по углу; вспыхивают там, где прошёл сгусток
+  float g1 = vnoise(vec2(lr * 110.0 + warp * 0.9 + warp2 * 0.3, a * 2.0 + warp * 0.25), 2.0);
+  float g1b = vnoise(vec2(lr * 140.0 - warp * 0.7 + warp2 * 0.4, a2 * 3.0 + warp * 0.2), 3.0);
   float g2 = vnoise(vec2(lr * 52.0 - warp * 0.5 + warp2 * 0.2, a * 3.0 + warp2 * 0.2), 3.0);
   float g3 = fbm(vec2(lr * 20.0 + warp + warp2 * 0.6, a * 4.0 + warp * 0.3), 4.0);           // клубы
-  float lanes = fbm(vec2(lr * 6.0 + warp * 0.8, a * 2.0 + warp2), 2.0);                      // тёмные пылевые полосы
-  float th1 = pow(g1, 3.2), th2 = pow(g2, 2.4), edd = g3 * g3;                               // нити: тонкие, с контрастом
-  float proc = 0.55 * th1 + 0.30 * th2 + 0.25 * edd;
-  float dust = smoothstep(0.46, 0.66, lanes);                                                 // чёткие тёмные пылевые полосы
-  proc *= (1.0 - 0.88 * dust);
+  float lanes = fbm(vec2(lr * 6.0 + warp * 0.8, a * 3.0 + warp2), 3.0);                      // тёмные пылевые полосы
+  float lanes2 = fbm(vec2(lr * 14.0 - warp * 0.6, a2 * 4.0 + warp), 4.0);
+  float th1 = pow(g1, 3.2) * (0.45 + 1.1 * hot), th1b = pow(g1b, 3.6) * (0.4 + 1.0 * hot), th2 = pow(g2, 2.4) * (0.5 + hot), edd = g3 * g3 * (0.4 + hot);
+  float proc = 0.5 * th1 + 0.35 * th1b + 0.3 * th2 + 0.3 * edd;
+  float dust = clamp(smoothstep(0.42, 0.62, lanes) * 0.9 + smoothstep(0.5, 0.7, lanes2) * 0.6, 0.0, 0.95);   // чёткие тёмные пылевые полосы
+  proc *= (1.0 - dust);
   vec4 ts = texture2D(uTexDisc, vec2(abs(fract(a * 2.0) * 2.0 - 1.0), 0.04 + fract(t * 3.0) * 0.92));   // три повторa по радиусу
   float st = smoothstep(0.05, 0.42, dot(ts.rgb, vec3(0.3, 0.59, 0.11))) * (0.6 + 0.4 * ts.a);
-  st = st * (0.55 + 0.45 * lanes) * (0.5 + 0.5 * g1) * (1.0 - 0.8 * dust);
+  st = st * (0.55 + 0.45 * lanes) * (0.5 + 0.5 * g1) * (1.0 - 0.8 * dust) * (0.5 + 0.9 * hot);
   return mix(proc, 0.5 * st + 0.5 * proc, uTexMix) * 1.6;
 }
 // цвет диска: градиент, доплер-побеление, изнанка тусклее, гравитационное покраснение — одинаково для меша и трассировки
 vec3 diskTint(float t, float doppler, float gred, out float body) {
-  // палитра спецификации: #fff6e5/#ffffff у края тени → #ff9e2c → #c84b0a → #4a1504 наружу
+  // палитра v4.2 (спека): #fff3d6 у края тени → #ff9d1c → #e05308 → #6e1d02 → #140400 наружу; никакого «молочного» бежа
   float hot = pow(1.0 - t, 1.6);
-  vec3 cCore = vec3(1.0, 0.965, 0.90), cAmber = vec3(1.0, 0.549, 0.102), cRust = vec3(0.612, 0.212, 0.024), cDark = vec3(0.102, 0.027, 0.004);   // #fff6e5 → #ff8c1a → #9c3606 → #1a0701
-  vec3 col = mix(cAmber, cCore, smoothstep(0.58, 1.0, hot));     // белый — только у самого края тени (t < 0.25)
-  col = mix(col, cRust, smoothstep(0.26, 0.66, t));
-  col = mix(col, cDark, smoothstep(0.66, 0.98, t));
-  // доплер: подходящая сторона (doppler > 1) выгорает в белое, уходящая — уходит в ржавчину
-  col = mix(col, vec3(1.0), clamp((doppler - 1.0) * 2.2, 0.0, 0.85));
-  col = mix(col, cRust, clamp((1.0 - doppler) * 1.6, 0.0, 0.7));
+  vec3 cCore = vec3(1.0, 0.953, 0.839), cGold = vec3(1.0, 0.616, 0.110), cFire = vec3(0.878, 0.325, 0.031), cCopper = vec3(0.431, 0.114, 0.008), cDark = vec3(0.078, 0.016, 0.0);
+  vec3 col = mix(cGold, cCore, smoothstep(0.6, 1.0, hot));       // белый — только у самого края тени (t < 0.2)
+  col = mix(col, cFire, smoothstep(0.22, 0.6, t));
+  col = mix(col, cCopper, smoothstep(0.55, 0.9, t));
+  col = mix(col, cDark, smoothstep(0.85, 1.0, t));
+  // доплер: подходящая сторона — раскалённое золото (белее только у края тени, наружу — золото), уходящая — в медь.
+  // Раньше вся подходящая половина выбеливалась на 85% — отсюда «молочный» диск
+  col = mix(col, vec3(1.0, 0.93, 0.80), clamp((doppler - 1.0) * 1.3, 0.0, 0.6) * (0.35 + 0.65 * hot));
+  col = mix(col, cCopper, clamp((1.0 - doppler) * 1.8, 0.0, 0.75));
   body = (0.6 + 0.9 * hot) * gred;
   return col;
 }
+
 `;
 
 const ANNULUS_VERT = /* glsl */ `
@@ -61,7 +74,7 @@ void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Positio
 const DISC_FRAG = /* glsl */ `
 precision highp float;
 uniform sampler2D uTexDisc; uniform float uTexMix, uTime;
-uniform vec3 uC, uN, uCamPos, uE1, uE2; uniform float uDisk, uHole, uFlare, uRIn, uROut, uGain, uRs, uBeam, uFadeA, uFadeB, uFadeIn, uTrans;
+uniform vec3 uC, uN, uCamPos, uE1, uE2; uniform float uDisk, uHole, uFlare, uRIn, uROut, uGain, uRs, uBeam, uFadeA, uFadeB, uFadeIn, uTrans, uSpin;
 varying vec3 vW;
 ${DISK_STREAK}
 void main() {
@@ -75,7 +88,7 @@ void main() {
   float streak = diskStreak(rs, t, phi);
   // внешний край — как в трассировке: тает и рвётся на wisps, без замкнутой кромки
   float lr = log(rs);
-  float wisp = fbm(vec2(lr * 9.0 + phi * 0.8, phi * 2.0), 4.0), wisp2 = vnoise(vec2(lr * 30.0 - phi * 1.5, phi * 5.0), 6.0);
+  float wisp = fbm(vec2(lr * 9.0 + sin(phi) * 0.8, phi * 0.1591549 * 4.0), 4.0), wisp2 = vnoise(vec2(lr * 30.0 - sin(phi) * 1.5, phi * 0.1591549 * 6.0), 6.0);   // обороты × клетки — поле периодично по углу, без шва
   float outer = smoothstep(0.36, 1.0, t);
   float dens = smoothstep(0.0, 0.04, t) * (1.0 - outer * (0.78 + 0.22 * wisp)) * (1.0 - 0.6 * outer * smoothstep(0.5, 0.95, wisp2));
   streak = mix(streak, pow(streak, 1.0 + 1.8 * outer) * (0.55 + 0.9 * wisp2), outer);
@@ -89,9 +102,10 @@ void main() {
   float body;
   vec3 col = diskTint(t, doppler, gred, body);
   float hot = pow(1.0 - t, 1.6);
-  col = mix(col, vec3(0.784, 0.294, 0.039), smoothstep(0.35, 0.9, t) * 0.55);
-  col = mix(col, vec3(0.29, 0.082, 0.016), smoothstep(0.75, 1.0, t) * 0.6);
-  vec3 lum = col * (uDisk * body * (0.22 + 1.3 * streak) * pow(doppler, uBeam) * (1.0 - 0.5 * under) + uDisk * hot * hot * 0.4);
+  col = mix(col, vec3(1.0, 0.616, 0.110), smoothstep(0.35, 0.9, t) * 0.35);          // наружу — золото
+  col = mix(col, vec3(0.431, 0.114, 0.008), smoothstep(0.7, 1.0, t) * 0.7);          // самый край — жжёная медь
+  col = mix(col, vec3(1.0, 0.92, 0.78), clamp((streak - 0.6) * 0.9, 0.0, 0.7));       // самые яркие нити — раскалённые
+  vec3 lum = col * (uDisk * body * (0.04 + 1.45 * streak + 0.9 * hot * hot) * pow(doppler, uBeam) * (1.0 - 0.5 * under));   // яркость — нитями (промежутки почти чёрные) + раскалённая кромка у края тени
   float a = clamp(dens * (0.7 + 0.3 * streak) * 1.5 * (1.0 - 0.4 * under), 0.0, 1.0);
   a *= mix(1.0 - smoothstep(uFadeA, uFadeB, rs), smoothstep(uFadeA, uFadeB, rs), uFadeIn);
   float dcam = length(vW - uCamPos) / uRs;
@@ -156,7 +170,7 @@ export function loadBHModel(url, opts) {
         const U = {
           uC: { value: opts.pos.clone() }, uN: { value: N }, uCamPos: { value: new THREE.Vector3(0, 0, 1e4) },
           uDisk: { value: 1 }, uHole: { value: 0 }, uFlare: { value: 0 }, uRIn: { value: opts.rIn }, uROut: { value: opts.rOut }, uRs: { value: opts.rs },
-          uBeam: { value: opts.beam ?? 1.6 }, uTime: { value: 0 }, uTrans: { value: 0 }, uTexDisc: { value: discTex }, uTexMix: { value: discTex ? 1 : 0 },
+          uBeam: { value: opts.beam ?? 1.6 }, uTime: { value: 0 }, uTrans: { value: 0 }, uSpin: { value: 0.65 }, uTexDisc: { value: discTex }, uTexMix: { value: discTex ? 1 : 0 },
           uE1: { value: new THREE.Vector3().crossVectors(N, new THREE.Vector3(0, 0, 1)).normalize() }, uE2: { value: new THREE.Vector3() },
         };
         U.uE2.value.crossVectors(N, U.uE1.value);
@@ -168,8 +182,8 @@ export function loadBHModel(url, opts) {
         // «blackoutside» из GLB — чёрная плоскость-подложка под диск (в модели камера смотрит сверху, снизу всё чёрное).
         // Нам она не нужна: закрывает ближнюю сторону диска. Диск = аддитивные кольца + чёрная сфера + трассировка.
         // сферу-«тень» не рисуем: у трассировки своя тень (b ≈ 2.6 Rs, с учётом расстояния), меш-сфера из GLB больше неё и торчит чёрным шаром.
-        if (light3) group.add(mkDisc(light3, 0.9, 4.0, 5.6, 0));          // внутренний объём гаснет к 5.6 Rs
-        group.add(mkDisc(ring2, 1.0, 4.0, 5.6, 1));                       // внешнее кольцо там же разгорается — вместе один диск
+        if (light3) group.add(mkDisc(light3, 0.5, 4.0, 5.6, 0));          // внутренний объём гаснет к 5.6 Rs (v4.2: gain 0.9→0.5 — меш добавляет текстуру, не заливает диск бежевым)
+        group.add(mkDisc(ring2, 0.55, 4.0, 5.6, 1));                      // внешнее кольцо там же разгорается — вместе один диск
         let planet = null;
         if (planetKey) {
           const pm = biggest(byMat[planetKey]); const g = canonical(pm); const r = radialExtent(g).rmax; if (r > 0) g.scale(1 / r, 1 / r, 1 / r);
