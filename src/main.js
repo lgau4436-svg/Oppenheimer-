@@ -2,6 +2,8 @@ import * as THREE from './vendor/three.module.js';
 import { chapters, sourcesNote } from './content.js';
 import { Soundscape } from './audio.js';
 import { createBlackHole } from './blackhole.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { createHearingIntro } from './hearing/intro.js';
 
 const $ = (s) => document.querySelector(s);
@@ -48,15 +50,60 @@ const texGlow = (r, g, b) => radialTexture([[0, `rgba(${r},${g},${b},0.9)`], [0.
    Камера идёт вдоль пути глав и к финалу подходит почти вплотную. */
 const BH_POS = new THREE.Vector3(0, 8, -1150);
 const BH_RS = 28;
+const phone = coarse || isNarrow();
 const bh = createBlackHole(renderer, scene, {
   pos: BH_POS, rs: BH_RS,
   diskNormal: new THREE.Vector3(0, 1, 0.22),
-  quality: coarse || isNarrow() ? 0.7 : 0.8,
-  maxQuality: coarse || isNarrow() ? 0.9 : 1.0,
-  steps: coarse || isNarrow() ? 340 : 480,
+  quality: phone ? 0.6 : 0.8,
+  maxQuality: phone ? 0.85 : 1.0,
+  steps: phone ? 300 : 480,
 });
 bh.setFov(camera.fov);
 let holeOn = 0, holeTarget = 0, holeDisk = 1, sunLevel = 1, lastHoleSync = 0;
+
+/* ───────────────────────── модель дыры (blackhole.glb, NestaEric, CC-BY 4.0) ─────────────────────────
+   Геометрия диска и теней считается трассировкой (blackhole.js) — так дуги загибаются над тенью при любом ракурсе.
+   Из самой модели берём то, чего нет в расчёте: текстуру борозд диска (ring_diffuse) и планету у его края.
+   Компьютеру — полная версия (без потерь: оригинальные PNG-текстуры, вся геометрия, 31 → 17 МБ упаковкой),
+   телефону — лёгкая (2 МБ): текстуры в ней те же 1024², а геометрия диска всё равно не рисуется — только грузится быстрее. */
+const BH_MODEL = phone ? 'models/bh_phone.glb' : 'models/bh_full.glb';
+const bhModel = { state: 'idle', url: BH_MODEL, file: null };
+function loadBHModel() {
+  if (bhModel.state !== 'idle') return;
+  bhModel.state = 'loading';
+  new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load(BH_MODEL + '?v=35', (gl) => {
+    try {
+      const root = gl.scene; root.updateMatrixWorld(true);
+      let discTex = null, planetGeo = null, planetMat = null;
+      root.traverse((o) => {
+        if (!o.isMesh) return;
+        const m = o.material, n = (m && m.name) || '';
+        if (!discTex && /^ring2/.test(n) && m.map && m.map.image) { discTex = m.map; discTex.wrapS = discTex.wrapT = THREE.RepeatWrapping; }
+        if (/planet/i.test(n) && m.map) {
+          const g = o.geometry.clone(); g.applyMatrix4(o.matrixWorld); g.computeBoundingBox();
+          const c = g.boundingBox.getCenter(new THREE.Vector3()), sz = g.boundingBox.getSize(new THREE.Vector3());
+          g.translate(-c.x, -c.y, -c.z); g.scale(2 / Math.max(sz.x, sz.y, sz.z), 2 / Math.max(sz.x, sz.y, sz.z), 2 / Math.max(sz.x, sz.y, sz.z));
+          planetGeo = g; planetMat = m.map;
+        }
+      });
+      // всё остальное из файла не нужно — освобождаем
+      root.traverse((o) => { if (!o.isMesh) return; o.geometry.dispose(); const ms = Array.isArray(o.material) ? o.material : [o.material]; for (const m of ms) { for (const k of ['map', 'emissiveMap', 'alphaMap', 'normalMap', 'roughnessMap']) if (m[k] && m[k] !== discTex && m[k] !== planetMat) m[k].dispose(); m.dispose(); } });
+      if (discTex) { bh.setTexture(discTex); console.log('модель дыры: текстура диска', discTex.image.width + 'x' + discTex.image.height); }
+      if (planetGeo) {
+        const DNv = new THREE.Vector3(0, 1, 0.22).normalize();
+        const side = new THREE.Vector3(1, 0, 0); side.addScaledVector(DNv, -side.dot(DNv)).normalize();   // у правого края диска: видна в большинстве глав
+        const pl = new THREE.Mesh(planetGeo, new THREE.MeshStandardMaterial({ map: planetMat, roughness: 0.95, metalness: 0, emissive: 0x2a1810, emissiveIntensity: 0.8 }));
+        pl.scale.setScalar(0.3 * BH_RS);
+        pl.position.copy(BH_POS).addScaledVector(side, 6.8 * BH_RS).addScaledVector(DNv, 1.0 * BH_RS);
+        pl.rotation.z = 0.4;
+        bh.addExtra(pl); bh.setDiscLight(5.5);
+        window.__bhPlanet = pl;
+      }
+      bhModel.state = 'ready'; bhModel.file = BH_MODEL;
+    } catch (e) { console.error('модель дыры: не разобралась', e); bhModel.state = 'error'; }
+  }, undefined, (e) => { console.error('модель дыры не загрузилась — диск с процедурными бороздами', e && e.message || e); bhModel.state = 'error'; });
+}
+setTimeout(loadBHModel, 3000);   // после сбора 3D-комнаты; дыра понадобится через ~25 с
 
 /* ───────────────────────── звёздное поле ─────────────────────────
    Ближние звёзды; за дырой их нет — дальнее небо рисует шейдер (и линзирует). */
@@ -893,10 +940,11 @@ addEventListener('unhandledrejection', (e) => showErr((e.reason && e.reason.mess
 
 // для проверок из консоли
 window.__sky = {
-  go, bh, chapters, nav, scene,
+  go, bh, chapters, nav, scene, camera,
   get current() { return current; },
   snap: () => { camPos.copy(tPos); camLook.copy(tLook); },
   setHole: (v) => { holeOn = holeTarget = v; sunLevel = 1 - v; },
   setDisk: (v) => { holeDisk = v; sunDim = false; },
+  bhModel, loadBHModel,
   eyeView, coverOrigin, openPupil,
 };

@@ -11,6 +11,7 @@ async function api(path, method = 'GET', body) {
 }
 const INCLUDE = [
   'index.html', 'style.css', 'content.js', 'audio.js', 'blackhole.js', 'main.js', 'package.json', 'REFERENCES.md', 'serve.py', 'HANDOFF.md',
+  'assets/models/bh/bh_lo.glb', 'tools/glb_specgloss.py', 'tools/glbinfo.mjs', 'tools/glbshape.mjs', 'tools/bhtest.html', 'tools/bhshots.mjs', 'tools/bhsite.mjs', 'tools/sheet3.py', 'tools/bin/gltfpack',
   'vendor/three.module.js', 'vendor/three.core.js',
   'assets/chalkboard.jpg', 'assets/mesa.jpg', 'assets/pro-wide.jpg', 'assets/pro-eye.jpg', 'assets/field.jpg',
   'assets/fonts/caveat-embedded.css', 'assets/fonts/caveat.css',
@@ -34,6 +35,6 @@ for (const f of INCLUDE) {
   console.log('blob', f, (buf.length / 1024).toFixed(0) + ' KB');
 }
 const t = await api(`/repos/${OWNER}/${REPO}/git/trees`, 'POST', { base_tree: commit.tree.sha, tree });
-const c = await api(`/repos/${OWNER}/${REPO}/git/commits`, 'POST', { message: 'sources v3.1 (3D intro) + HANDOFF', tree: t.sha, parents: [commit.sha] });
+const c = await api(`/repos/${OWNER}/${REPO}/git/commits`, 'POST', { message: 'sources v3.5 (BH from GLB) + HANDOFF', tree: t.sha, parents: [commit.sha] });
 await api(`/repos/${OWNER}/${REPO}/git/refs/heads/main`, 'PATCH', { sha: c.sha, force: false });
 console.log('залито файлов:', tree.length, 'всего', (total / 1024 / 1024).toFixed(2), 'MB → commit', c.sha.slice(0, 8));

@@ -23,6 +23,9 @@ uniform float uDisk;     // яркость диска
 uniform float uHole;     // 0..1 — есть ли дыра (появление)
 uniform float uSteps;    // лимит шагов интегрирования (качество)
 uniform float uFlare;    // 0..1 — вспышка квазара в финале
+uniform sampler2D uTexDisc; // борозды диска — текстура из модели NestaEric (blackhole.glb, CC-BY)
+uniform float uTexMix;   // 0 — процедурные борозды, 1 — текстура модели
+uniform float uBeam;     // показатель доплер-усиления (асимметрия диска)
 
 const float R_INF = 36.0;        // радиус «сферы влияния»: дальше луч прямой
 const float B_CRIT = 2.5981;     // 3*sqrt(3)/2 — прицельный параметр края тени
@@ -78,7 +81,7 @@ vec3 diskColor(vec3 p, vec3 v, out float alpha) {
   float t = clamp((r - uInner) / (uOuter - uInner), 0.0, 1.0);
   float dens = smoothstep(0.0, 0.04, t) * (1.0 - smoothstep(0.60, 1.0, t));
   float phi = atan(dot(p, gE2), dot(p, gE1));
-  float omega = 0.9 / pow(r, 1.5);                       // кеплеровское вращение: внутри быстрее
+  float omega = 0.55 / pow(r, 1.5);                       // кеплеровское вращение: внутри быстрее
   float a = (phi - uTime * omega) * 0.1591549;      // в оборотах
   float lr = log(r);
   float warp = fbm(vec2(lr * 5.0, a * 3.0), 3.0) - 0.5;                      // турбулентность: борозды волнистые
@@ -88,21 +91,28 @@ vec3 diskColor(vec3 p, vec3 v, out float alpha) {
   float lanes = fbm(vec2(lr * 3.0 + warp * 0.6, a * 2.0), 2.0);             // крупные тёмные «дороги»
   float streak = 0.42 * g1 + 0.30 * g2 + 0.28 * g3;
   streak = smoothstep(0.24, 0.76, streak) * (0.45 + 0.55 * lanes);      // резкие тёмные борозды между яркими гребнями
+  // текстура модели: её горизонтальные полосы — это борозды, у нас они идут по радиусу (y → радиус), x → азимут (зеркально, без шва)
+  if (uTexMix > 0.001) {
+    vec4 ts = texture2D(uTexDisc, vec2(abs(fract(a * 2.0) * 2.0 - 1.0), 0.03 + t * 0.46));
+    float st = smoothstep(0.05, 0.42, dot(ts.rgb, vec3(0.3, 0.59, 0.11))) * (0.6 + 0.4 * ts.a);
+    streak = mix(streak, st * (0.55 + 0.45 * lanes) * (0.7 + 0.3 * g1), uTexMix);
+  }
   // доплер: сторона, идущая к наблюдателю, ярче и чуть голубее
   vec3 tang = normalize(cross(uDiskN, p));
   float beta = sqrt(0.5 / max(r, 1.2));
   float cosT = dot(tang, -v);
   float doppler = sqrt(1.0 - beta * beta) / (1.0 - beta * cosT);
-  float beam = pow(doppler, 1.3);
+  float beam = pow(doppler, uBeam);
   float gred = sqrt(max(1.0 - 1.0 / r, 0.0));            // гравитационное красное смещение
   float hot = pow(1.0 - t, 1.6);
-  vec3 col = mix(vec3(0.78, 0.62, 0.44), vec3(1.0, 0.93, 0.76), smoothstep(0.0, 0.55, hot));
-  col = mix(col, vec3(1.0, 0.99, 0.95), smoothstep(0.7, 1.0, hot));
-  col = mix(col, col * vec3(0.85, 0.92, 1.2), clamp((doppler - 1.0) * 1.1, 0.0, 0.5));
+  vec3 col = mix(vec3(0.82, 0.46, 0.17), vec3(1.0, 0.86, 0.55), smoothstep(0.0, 0.55, hot));
+  col = mix(col, vec3(1.0, 0.97, 0.88), smoothstep(0.7, 1.0, hot));
+  col = mix(col, col * vec3(0.85, 0.92, 1.2), clamp((doppler - 1.0) * 1.1 * uBeam, 0.0, 0.5));
+  float under = smoothstep(-0.05, 0.2, dot(v, uDiskN));    // луч идёт снизу вверх — видим изнанку диска
   float body = 0.25 + 2.4 * streak;
-  float lum = uDisk * (0.75 + 1.1 * hot) * body * beam * gred;
+  float lum = uDisk * (0.75 + 1.1 * hot) * body * beam * gred * (1.0 - 0.5 * under);
   lum += uDisk * hot * hot * 0.7;                          // белая кромка у края тени
-  alpha = clamp(dens * (0.7 + 0.3 * streak) * 1.5, 0.0, 1.0);
+  alpha = clamp(dens * (0.7 + 0.3 * streak) * 1.5 * (1.0 - 0.4 * under), 0.0, 1.0);
   return col * lum;
 }
 
@@ -124,6 +134,7 @@ void main() {
     col = sky(dir);
   } else {
     vec3 p = uCamPos, v = dir;
+    vec3 p0 = p, dir0 = dir;
     vec3 hv = cross(p, v);
     float h2 = dot(hv, hv);                 // квадрат прицельного параметра (сохраняется)
     float b = dot(p, v);
@@ -136,8 +147,8 @@ void main() {
     float trans = 1.0;
     bool captured = false;
     if (!far) {
-      for (int i = 0; i < 460; i++) {
-        if (float(i) >= uSteps) { captured = true; break; }
+      for (int i = 0; i < 720; i++) {
+        if (float(i) >= uSteps) break;                       // не хватило шагов — считаем, что луч ушёл (иначе у края тени чёрные клинья)
         float r2 = dot(p, p), r = sqrt(r2);
         if (r < 1.0) { captured = true; break; }                 // горизонт событий
         if (r > R_INF && dot(p, v) > 0.0) break;                 // улетел
@@ -165,8 +176,13 @@ void main() {
     }
     col = captured ? acc : acc + trans * sky(normalize(v));
     // тонкое фотонное кольцо на краю тени
-    float ring = exp(-abs(sqrt(h2) - B_CRIT) * 3.2);
-    col += ring * (0.3 + 0.9 * uDisk) * vec3(1.0, 0.9, 0.78) * 0.3;
+    float db = abs(sqrt(h2) - B_CRIT);
+    vec3 cpt = p0 + dir0 * (-dot(p0, dir0));                      // точка ближайшего подхода луча (прямая) — где он «мимо» дыры
+    float cosR = dot(normalize(cross(uDiskN, cpt)), -dir0);       // сторона, где диск идёт к нам, ярче
+    float asym = 1.0 + 0.55 * cosR * (uBeam / 1.6);
+    float ring = exp(-db * 4.5);                                  // тонкая линия на краю тени
+    float halo = exp(-db * 1.3);                                  // мягкое свечение вокруг неё
+    col += (ring * 0.40 * asym + halo * 0.05) * trans * (0.3 + 0.9 * uDisk) * vec3(1.0, 0.92, 0.8) * 0.3;
     col = mix(sky(dir), col, uHole);
     col *= 1.0 + 7.0 * uFlare;
   }
@@ -202,12 +218,15 @@ export function createBlackHole(renderer, scene, opts) {
     uTanFov: { value: Math.tan(THREE.MathUtils.degToRad(55 / 2)) },
     uTime: { value: 0 },
     uDiskN: { value: opts.diskNormal.clone().normalize() },
-    uInner: { value: 2.9 },
+    uInner: { value: 2.1 },    // диск заходит за край тени (2.6) — как у Гаргантюа: быстро вращающаяся дыра, диск доходит до горизонта — как у Гаргантюа (быстро вращающаяся дыра, ISCO у горизонта)
     uOuter: { value: 8.5 },
     uDisk: { value: 1 },
     uHole: { value: 0 },
     uSteps: { value: opts.steps ?? 420 },
     uFlare: { value: 0 },
+    uTexDisc: { value: null },
+    uTexMix: { value: 0 },
+    uBeam: { value: opts.beam ?? 1.6 },
   };
   const mat = new THREE.ShaderMaterial({ uniforms, vertexShader: VERT, fragmentShader: FRAG, depthTest: false, depthWrite: false });
   const bhScene = new THREE.Scene();
@@ -215,6 +234,10 @@ export function createBlackHole(renderer, scene, opts) {
   quad.frustumCulled = false;
   bhScene.add(quad);
   const bhCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const extraScene = new THREE.Scene();                      // планета из модели: тот же буфер, но перспективная камера
+  extraScene.add(new THREE.AmbientLight(0x806050, 0.6));
+  const discLight = new THREE.PointLight(0xffb070, 0, 0, 0); discLight.position.copy(opts.pos); extraScene.add(discLight);
+  const extras = [];
 
   // композитинг: дыра рисуется в уменьшенный буфер, отсюда — на весь экран первым слоем
   const comp = new THREE.Mesh(
@@ -249,23 +272,37 @@ export function createBlackHole(renderer, scene, opts) {
     if (acc < 2.5) return;
     acc = 0;
     // сначала режем шаги (дешевле для глаза), и только потом разрешение — и не ниже 0.6, иначе «мыло»
-    if (ema > 30 && (quality > 0.6 || uniforms.uSteps.value > 320)) {
-      if (uniforms.uSteps.value > 320) uniforms.uSteps.value = Math.max(320, uniforms.uSteps.value - 60);
-      else { quality = Math.max(0.65, quality * 0.85); resize(); }
+    const minSteps = Math.min(320, opts.steps), minQ = opts.steps < 400 ? 0.5 : 0.65;   // телефону разрешаем опуститься ниже
+    if (ema > 30 && (quality > minQ || uniforms.uSteps.value > minSteps)) {
+      if (uniforms.uSteps.value > minSteps) uniforms.uSteps.value = Math.max(minSteps, uniforms.uSteps.value - 60);
+      else { quality = Math.max(minQ, quality * 0.85); resize(); }
     } else if (ema < 14 && quality < opts.maxQuality) {
       quality = Math.min(opts.maxQuality, quality * 1.12);
       resize();
     }
   }
 
+  const vA = new THREE.Vector3(), vB = new THREE.Vector3();
   function render(camera, t) {
     if (disabled) return;
     camera.updateMatrixWorld();
     uniforms.uCamPos.value.copy(camera.position).sub(opts.pos).divideScalar(opts.rs);
     uniforms.uCamRot.value.setFromMatrix4(camera.matrixWorld);
     uniforms.uTime.value = t;
+    if (uniforms.uTexDisc.value && uniforms.uTexMix.value < 1) uniforms.uTexMix.value = Math.min(1, uniforms.uTexMix.value + 0.012);   // текстура пришла — плавно подменяем борозды
     renderer.setRenderTarget(rt);
     renderer.render(bhScene, bhCam);
+    if (extras.length) {
+      // планета за дырой прячется за тень: без буфера глубины проверяем прицельный параметр вручную
+      const ac = renderer.autoClear; renderer.autoClear = false;
+      for (const e of extras) {
+        vA.copy(opts.pos).sub(camera.position); vB.copy(e.position).sub(camera.position).normalize();
+        const b = vA.cross(vB).length();
+        e.visible = !(b < 2.6 * opts.rs * 1.05 && e.position.distanceTo(camera.position) > opts.pos.distanceTo(camera.position));
+      }
+      renderer.render(extraScene, camera);
+      renderer.autoClear = ac;
+    }
     renderer.setRenderTarget(null);
   }
 
@@ -278,5 +315,10 @@ export function createBlackHole(renderer, scene, opts) {
     setFov: (deg) => { uniforms.uTanFov.value = Math.tan(THREE.MathUtils.degToRad(deg / 2)); },
     setQuality: (q) => { quality = q; resize(); },
     get quality() { return quality; },
+    // текстура борозд из GLB-модели (THREE.Texture); addExtra — объект в буфер неба (планета), setDiscLight — её подсветка диском
+    setTexture: (tex) => { if (tex) uniforms.uTexDisc.value = tex; },
+    get textured() { return !!uniforms.uTexDisc.value; },
+    addExtra: (obj) => { extraScene.add(obj); extras.push(obj); },
+    setDiscLight: (v) => { discLight.intensity = v; },
   };
 }

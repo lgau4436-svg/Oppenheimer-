@@ -1,6 +1,6 @@
 // Собирает один самодостаточный HTML: стили, шрифт, картинки (base64) и JS-бандл внутри.
 // Замены — только через функции: в минифицированном коде встречаются `$&`, `$'` и т.п.
-import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, copyFileSync, existsSync } from 'node:fs';
 
 let html = readFileSync('index.html', 'utf8');
 let css = readFileSync('style.css', 'utf8');
@@ -36,4 +36,10 @@ if (/https?:\/\/fonts\./.test(out)) throw new Error('осталась внешн
 mkdirSync('dist', { recursive: true }); mkdirSync('public', { recursive: true });
 writeFileSync('dist/site.html', out);
 writeFileSync('public/index.html', out);
+// модель дыры лежит рядом с index.html отдельным файлом (main.js: BH_MODEL): компьютеру — полная, телефону — сжатая
+mkdirSync('public/models', { recursive: true });
+for (const [src, dst] of [['assets/models/bh/bh_full.glb', 'public/models/bh_full.glb'], ['assets/models/bh/bh_lo.glb', 'public/models/bh_phone.glb']]) {
+  if (existsSync(src)) { copyFileSync(src, dst); console.log('public/' + dst.slice(7), (readFileSync(dst).length / 1024 / 1024).toFixed(2), 'MB'); }
+  else console.log('НЕТ ФАЙЛА', src);
+}
 console.log('dist/site.html + public/index.html', (out.length / 1024 / 1024).toFixed(2), 'MB');
