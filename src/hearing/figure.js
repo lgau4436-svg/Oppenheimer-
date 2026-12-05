@@ -266,7 +266,7 @@ function headMaskAttr(geo, bones) {
   geo.setAttribute('aHead', new THREE.BufferAttribute(a, 1));
 }
 function figureMaterial(tex) {
-  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0.0 });   // v4.5: 0.72 → 0.9 — меньше блика на лице/белках
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0.0, side: THREE.DoubleSide });   // v4.9.2: DoubleSide ВСЕМ фигурам — у Лоу (голова развёрнута) треугольники глазниц после скиннинга back-facing, с FrontSide отсекались → сквозь глазницу было видно окно («белые щели»). v4.5: 0.72 → 0.9 — меньше блика на лице/белках
   m.envMapIntensity = 0.45;                                        // v4.5: серая дымка на плечах — отражение env-карты (RoomEnvironment) верхними гранями костюма
   const blink = { value: 0 }; m.userData.blink = blink;          // 0 — глаза открыты, 1 — закрыты (морг: 2D-приём на портрете)
   m.onBeforeCompile = (sh) => {
@@ -375,10 +375,10 @@ function figureMaterial(tex) {
               eyeW = em2 * (1.0 - smoothstep(edge - 0.004, edge + 0.004, vUvH.y));
               vec2 px = vec2((vUvH.x - ec.x) * 640.0, (vUvH.y - ec.y) * 947.0);   // пиксели портрета
               float ir = length(px);
-              float irisT = 1.0 - smoothstep(18.0, 22.0, ir);                    // радужка r ≈ 20 px (с запасом на неточность центра)
-              float limb = smoothstep(10.0, 20.0, ir);                           // темнее к лимбу
-              float pupT = 1.0 - smoothstep(6.5, 8.5, ir);                       // зрачок r ≈ 7.5 px
-              float glint = 1.0 - smoothstep(1.5, 4.5, length(px - vec2(-6.0, -6.0)));   // блик слева-сверху
+              float irisT = 1.0 - smoothstep(13.0, 16.0, ir);                    // v4.9.2: радужка r ≈ 15 px (12 мм на проекции 25 см/640 px)
+              float limb = smoothstep(8.0, 15.0, ir);                            // темнее к лимбу
+              float pupT = 1.0 - smoothstep(5.0, 7.0, ir);                       // зрачок r ≈ 6 px
+              float glint = 1.0 - smoothstep(1.0, 3.5, length(px - vec2(-5.0, -5.0)));   // блик слева-сверху
               float skinL = max(0.02, dot(texture2D(uFace, vec2(ec.x, ec.y - 0.085)).rgb, vec3(0.3, 0.59, 0.11)));   // кожа под глазом
               float eL = dot(f.rgb, vec3(0.3, 0.59, 0.11));
               float sclK = smoothstep(skinL * 0.9, skinL * 1.4, eL) * (1.0 - irisT);   // светлее кожи на >40 % — считаем белком
