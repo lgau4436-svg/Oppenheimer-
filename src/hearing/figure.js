@@ -338,12 +338,6 @@ function figureMaterial(tex) {
             float um = 0.96 * sqrt(max(0.0, 1.304 - (V + 0.42) * (V + 0.42)));   // эллипс альфы: u² + (v+0.42)² ≤ 1.304
             vec2 fUv = vec2(clamp(vUvH.x, 0.5 - 0.5 * um, 0.5 + 0.5 * um), vUvH.y);
             vec4 f = texture2D(uFace, fUv);
-            {   // v4.6: глаза на силуэте (голова повёрнута) — планарная проекция берёт старшие мипы → «белая щель» (средний цвет века).
-                // внутри глазниц выборка с ограниченным LOD (≤ 1.5): текстура 640×947 на лице ~200 px на экране → LOD 1.5 достаточно
-                vec2 ed0 = (vUvH - (abs(vUvH.x - 0.5) > 0.13 ? vec2(0.63, 0.446) : vec2(0.37, 0.446))) / vec2(0.085, 0.034);
-                float inEye = 1.0 - smoothstep(0.9, 1.1, dot(ed0, ed0));
-                if (inEye > 0.001) f = mix(f, textureLod(uFace, fUv, 1.0), inEye);
-            }
             float inb = step(0.0, vUvH.x) * step(vUvH.x, 1.0) * step(0.0, vUvH.y) * step(vUvH.y, 1.0);
             float fw = f.a * smoothstep(-0.2, 0.3, vNObj.z) * inb * smoothstep(0.35, 0.6, vHead) * (1.0 - hk);
             // морг: веко накрывает глаз сверху вниз. Глаза на портрете: u = 0.37/0.63 (IPD 6.5 см), v = 0.446 (1.655 м)
@@ -371,28 +365,38 @@ function figureMaterial(tex) {
             // Центры глаз u 0.37/0.63, v 0.446 (как в морге), раскрытие ≈ 100×56 px
             vec2 ec = abs(vUvH.x - 0.5) > uEyeC.x ? vec2(0.5 + uEyeC.x, uEyeC.y) : vec2(0.5 - uEyeC.x, uEyeC.y);
             vec2 ed = (vUvH - ec) / vec2(0.78 * uEyeC.x, 0.027);
-            float em2 = 1.0 - smoothstep(0.85, 1.0, dot(ed, ed));
+            float em2 = 1.0 - smoothstep(0.85, 1.0, dot(ed, ed));         // раскрытие глаза (эллипс по зрачкам портрета)
             float eyeW = 0.0;
             if (em2 > 0.001) {
-              // v4.7: никакой перекраски — на iPhone «успокоение белка» по яркости/насыщенности красило серо-голубую радужку в белый
-              // («зомби-глаза»). Текстура глаз цела (ppl_textures: силуэт залит), оставляем её как есть + мягкая тень верхнего века
-              float shade = 0.22 * em2 * smoothstep(-0.004, 0.024, vUvH.y - ec.y);
-              f.rgb *= 1.0 - shade;
+              // v4.8: радужка и зрачок — ПРОЦЕДУРНО (круг по uv, без textureLod/веток: на iOS textureLod давал белый овал).
+              // Текстура остаётся основой (белок, веки, ресницы), поверх — тёмный зрачок и цветная радужка uEye с лимбом и бликом
               float edge = ec.y + 0.021 * (1.0 - 2.0 * uBlink);
               eyeW = em2 * (1.0 - smoothstep(edge - 0.004, edge + 0.004, vUvH.y));
+              vec2 px = vec2((vUvH.x - ec.x) * 640.0, (vUvH.y - ec.y) * 947.0);   // пиксели портрета
+              float ir = length(px);
+              float irisT = 1.0 - smoothstep(16.0, 18.5, ir);                    // радужка r 17 px
+              float limb = smoothstep(9.0, 16.5, ir);                            // темнее к лимбу
+              float pupT = 1.0 - smoothstep(5.5, 7.0, ir);                       // зрачок r 6 px
+              float glint = 1.0 - smoothstep(1.5, 4.0, length(px - vec2(-5.0, -5.0)));   // блик слева-сверху
+              vec3 irisC = uEye * (1.35 - 0.75 * limb);
+              vec3 eye = mix(f.rgb, irisC, irisT);
+              eye = mix(eye, vec3(0.015), pupT);
+              eye = mix(eye, vec3(0.6), glint * 0.7);
+              eye *= 1.0 - 0.25 * smoothstep(-0.004, 0.024, vUvH.y - ec.y);     // тень верхнего века
+              f.rgb = mix(f.rgb, eye, eyeW);
             }
             float fwE = max(fw, eyeW);                                                 // внутри глаза альфа-дыры портрета не показываем
             diffuseColor.rgb = mix(diffuseColor.rgb, f.rgb, fwE);
             gFaceUv = vec2(clamp(vUvH.x, 0.5 - 0.5 * um, 0.5 + 0.5 * um), vUvH.y); gFaceW = fw * (1.0 - uBlink * 0.6) * (1.0 - eyeW);   // веко и раскрытие глаза — без рельефа из портрета: градиент «радужка/белок» ломал нормаль → «щели» вместо глаз
             // бока головы (скулы-уши), где портрета нет — планарная проекция тела даёт смаз: красим кожей (цвет с портрета, носогубная область), чуть темнее. v4.6: и за эллипсом портрета (outE) — вертикальные полосы «растянутого» края
             vec3 side = neckCol * 0.85;
-            float sm2 = smoothstep(0.35, 0.6, vHead) * (1.0 - hk) * (1.0 - fw) * smoothstep(-0.6, 0.2, vNObj.z) * smoothstep(0.26, 0.36, vUvH.y);   // v4.7: только выше подбородка — иначе кожа «текла» на воротник/плечи
-            float outE = smoothstep(0.0, 0.10, abs(vUvH.x - 0.5) - 0.5 * um) * smoothstep(0.26, 0.36, vUvH.y);
+            float sm2 = smoothstep(0.6, 0.8, vHead) * (1.0 - hk) * (1.0 - fw) * smoothstep(-0.6, 0.2, vNObj.z) * smoothstep(0.26, 0.36, vUvH.y);   // v4.8: 0.35→0.6 — плечи (вес головы <0.6) кожей не красим   // v4.7: только выше подбородка — иначе кожа «текла» на воротник/плечи
+            float outE = smoothstep(0.0, 0.10, abs(vUvH.x - 0.5) - 0.5 * um) * smoothstep(0.26, 0.36, vUvH.y) * smoothstep(0.6, 0.8, vHead);
             sm2 = clamp(sm2 + outE, 0.0, 1.0);
             diffuseColor.rgb = mix(diffuseColor.rgb, side, sm2);
           }
           // шея и линия челюсти (vHead там ~0 — кость шеи; ниже эллипса портрета, выше воротника): проекция тела даёт красные полосы — красим кожей
-          diffuseColor.rgb = mix(diffuseColor.rgb, neckCol * 0.82, vNeck);
+          diffuseColor.rgb = mix(diffuseColor.rgb, neckCol * 0.82, vNeck * smoothstep(0.6, 0.8, vHead));   // v4.8: шея — только на кости головы
         }`);
   };
   m.customProgramCacheKey = () => 'figure';
@@ -429,7 +433,7 @@ export async function makeFigure(opts) {
   // на y = −50 (растянутые треугольники от плеча вниз + ветка в вершинном шейдере: на телефоне (v4.5) кисть при обзоре пропадала,
   // рукав оставался). Тело в первом лице — только как отбрасыватель тени (цвет и глубину не пишет)
   const ia = g.index.array, armTris = [], legTris = [];
-  const isLeg = (i) => aArm[i] < 0.05 && py.getY(i) < 1.04;                       // v4.7: ниже талии и не рука — таз, бёдра, голени, стопы
+  const isLeg = (i) => aArm[i] < 0.05 && py.getY(i) < 1.22;                       // v4.8: ниже груди и не рука — корпус (живот), таз, бёдра, голени, стопы: при взгляде вниз видно своё тело, а не «руки из ниоткуда»
   for (let t = 0; t < ia.length; t += 3) {
     if (aArm[ia[t]] >= 0.05 && aArm[ia[t + 1]] >= 0.05 && aArm[ia[t + 2]] >= 0.05) armTris.push(ia[t], ia[t + 1], ia[t + 2]);
     else if (isLeg(ia[t]) && isLeg(ia[t + 1]) && isLeg(ia[t + 2])) legTris.push(ia[t], ia[t + 1], ia[t + 2]);
@@ -457,7 +461,7 @@ export async function makeFigure(opts) {
     const L1 = fore.getWorldPosition(V3(0, 0, 0)).distanceTo(upper.getWorldPosition(V3(0, 0, 0))), L2 = hand.getWorldPosition(V3(0, 0, 0)).distanceTo(fore.getWorldPosition(V3(0, 0, 0)));
     // v4.7: пропорции — рукава толще («палки»), кисть меньше («копыта»). Кость лежит вдоль локальной Y: масштаб X/Z — поперёк, длина звена не меняется,
     // позиция сустава-потомка не сдвигается. Кисть наследует масштаб предплечья → дополнительно 0.86/0.88/0.86
-    upper.scale.set(1.16, 1, 1.16); fore.scale.set(1.10, 1, 1.10); hand.scale.set(0.80, 0.86, 0.80);
+    upper.scale.set(1.14, 1, 1.14); fore.scale.set(1.08, 1, 1.08); hand.scale.set(0.92, 0.94, 0.92);   // v4.8: кисть 0.8 → 0.92 (0.8 «отставала» и выглядела опухшей)
     const fingerBones = [0, 1, 2, 3, 4].map((f) => {
       const rx = new RegExp(`^finger${side}_${f}_(\\d+)$`);
       const arr = bones.map((b, i) => ({ b, i, j: rx.exec(b.name) })).filter((o) => o.j).sort((x, y) => +x.j[1] - +y.j[1]).map((o) => o.b);

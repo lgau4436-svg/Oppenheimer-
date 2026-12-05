@@ -118,7 +118,7 @@ export function createHearingIntro(canvas, opts = {}) {
   const onMove = (e) => {
     if (!freeOn || !dragging || e.pointerId !== dragId) return;
     free.yaw -= (e.clientX - lastX) * 0.0032; free.pitch -= (e.clientY - lastY) * 0.0028;
-    free.pitch = Math.max(-0.72, Math.min(0.9, free.pitch));        // v4.7: вниз не ниже −41° (было −63°: заглядывали под стол — «обрубки» брюк); вверх +52°
+    free.pitch = Math.max(-0.62, Math.min(0.9, free.pitch));        // v4.8: вниз не ниже −35° (камера не уходит внутрь тела/под стол); вверх +52°
     moved = Math.max(moved, Math.hypot(e.clientX - downX, e.clientY - downY));
     lastX = e.clientX; lastY = e.clientY;
   };
@@ -146,8 +146,8 @@ export function createHearingIntro(canvas, opts = {}) {
     const me = S.me;
     const R = me.arms.L, L = me.arms.R;        // с учётом зеркала rotation.y = PI
     // базовая поза (как в scene.js)
-    const R0 = { elbow: V3(0.24, 0.77, ME_Z - 0.2), wrist: V3(0.16, 0.765, ME_Z - 0.5) };
-    const L0 = { elbow: V3(-0.24, 0.77, ME_Z - 0.2), wrist: V3(-0.16, 0.765, ME_Z - 0.5) };
+    const R0 = { elbow: V3(0.24, 0.77, ME_Z - 0.2), wrist: V3(0.16, 0.765, ME_Z - 0.42) };   // v4.8: кисти ближе к нам (0.5→0.42): зазор до рук Робба ≥ 10 см
+    const L0 = { elbow: V3(-0.24, 0.77, ME_Z - 0.2), wrist: V3(-0.16, 0.765, ME_Z - 0.42) };
     // подтягивание: запястье движется к себе, локоть чуть внутрь и вверх
     const s = smoother(seg(t, TL.slide0, TL.slide1));
     const Rw = R0.wrist.clone().lerp(V3(0.17, 0.765, ME_Z - 0.3), s);
@@ -161,7 +161,7 @@ export function createHearingIntro(canvas, opts = {}) {
     // пальцы правой — лёгкое шевеление при движении, левой — по очереди в кулак
     const wig = Math.sin(t * 5.1) * 0.06;
     for (let i = 0; i < 4; i++) {
-      const kR = s * (0.08 + 0.05 * i) + s * wig;
+      const kR = 0.06 + s * (0.06 + 0.04 * i) + s * wig;   // v4.8: почти прямые пальцы (0.14 давало «когти» на низкополигональной кисти)
       R.hand.curl(i, kR);
       // левая: пальцы сжимаются по очереди (мизинец → указательный, затем большой палец сверху)
       const d = i * 0.12;
@@ -171,7 +171,7 @@ export function createHearingIntro(canvas, opts = {}) {
     if (f > 0.95) L.hand.thumb(1);
     else L.hand.thumb(0.1);
     R.hand.thumb(0.1 + 0.1 * s);
-    R.hand.spread(0.7); L.hand.spread(0.7);   // v4.7: пальцы разведены (после curl — curl сбрасывает корневые кости в restQ)
+    R.hand.spread(0.35); L.hand.spread(0.35);   // v4.8: чуть разведены (0.7 — «щупальца»)
   }
 
   let stompLid = 0, firstPerson = false, seekHold = false, started = false, t0 = 0;   // stompLid не используется: толпа идёт на чёрном (dbg() его читает)
