@@ -6,6 +6,8 @@
 export const SKIN = { robb: 0xb48f7e, law: 0xc99d88, opp: 0xc09984 };
 // цвет волос: голова (кроме лица) красится им — планарная проекция тела на затылке/макушке смазана
 export const HAIR = { robb: 0x1f1a16, law: 0x2a241f, opp: 0x302b27 };   // v4.5: темнее
+// цвет радужки (v4.6): Робб (Дж. Кларк) — серо-голубые, адвокат — карие, Оппенгеймер — голубые
+export const EYE = { robb: 0x5b6874, law: 0x4a3324, opp: 0x52708e };
 export const PPL = {
   robbFront: '../assets/ppl/out/robb_front.jpg',
   robbBack: '../assets/ppl/out/robb_back.jpg',

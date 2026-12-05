@@ -89,6 +89,14 @@ def face_tex(portrait_path, out, who):
     Ytop=eye_y-(HEAD['y1']-MESH_EYE_Y)/s; Ybot=eye_y-(HEAD['y0']-MESH_EYE_Y)/s
     bg=np.median(np.concatenate([a[h//2-40:h//2+40,:24].reshape(-1,3),a[h//2-40:h//2+40,-24:].reshape(-1,3)]),0)
     d=np.sqrt(((a-bg)**2).sum(2)); al=np.clip((d-30)/50,0,1)
+    # v4.6: фон портретов тёмный (~60) → тёмные детали лица (радужка, зрачок, ресницы, ноздри, тень под подбородком) попадали в
+    # прозрачность: на модели сквозь глаз видно проекцию тела («белки не доделаны»). Силуэт лица = al>0.5 после закрытия +
+    # заливка дыр; внутри силуэта альфа ≥ 0.97. Дыры, связанные с рамкой (фон между волосами и плечом), остаются прозрачными.
+    from scipy import ndimage
+    sil=ndimage.binary_closing(al>0.5, iterations=4); sil=ndimage.binary_fill_holes(sil); sil=ndimage.binary_opening(sil, iterations=3)
+    sil=ndimage.binary_fill_holes(sil)
+    al=np.where(sil, np.maximum(al, 0.97), al)
+    al=np.asarray(Image.fromarray((al*255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.8))).astype(np.float32)/255
     box=(int(round(X0)),int(round(Ytop)),int(round(X1)),int(round(Ybot)))
     print(f'    crop {box}  bg={bg.round(0)}')
     # вертикальный варп: ниже линии глаз (+2.5 см над глазами) — масштаб s; выше — сжатие, чтобы макушка портрета

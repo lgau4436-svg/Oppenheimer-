@@ -55,7 +55,6 @@ export function buildRoom(scene, renderer) {
     oak: tex(TEX.oakDiff, true, 2, 1), oakN: tex(TEX.oakNor, false, 2, 1),
     lino: tex(TEX.linoDiff, true, 2.2, 1.65), linoN: tex(TEX.linoNor, false, 2.2, 1.65),
     plaster: tex(TEX.plasterDiff, true, 2, 1), plasterN: tex(TEX.plasterNor, false, 2, 1),
-    ceil: tex(TEX.ceilDiff, true, 3, 2.2),
   };
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -68,13 +67,20 @@ export function buildRoom(scene, renderer) {
   const oakDark = new THREE.MeshStandardMaterial({ map: T.oak, color: 0x7a5c3e, roughness: 0.65 });
   const wallMat = new THREE.MeshStandardMaterial({ map: T.plaster, normalMap: T.plasterN, normalScale: new THREE.Vector2(0.35, 0.35), color: 0xe2e6cf, roughness: 0.92 });   // полынь, светло
   const floorMat = new THREE.MeshStandardMaterial({ map: T.lino, normalMap: T.linoN, normalScale: new THREE.Vector2(0.5, 0.5), color: 0x9d9f94, roughness: 0.5, metalness: 0.04, envMapIntensity: 0.6 });
-  const ceilMat = new THREE.MeshStandardMaterial({ map: T.ceil, color: 0xecebe2, roughness: 0.95 });
+  // v4.6: потолок — акустическая плитка 60×60 (светлая, с порами и решёткой швов), как в казённом зале 1950-х; был тёмно-бурый гипс — «недоделанный»
+  const ceilTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'); let sd = 5; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+    g.fillStyle = '#e3dfd3'; g.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 60; i++) { g.fillStyle = `rgba(${r() < 0.5 ? '255,252,244' : '120,114,102'},${0.03 + r() * 0.05})`; g.fillRect(r() * 256, r() * 256, 30 + r() * 90, 16 + r() * 50); }   // неоднородность
+    for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(96,90,78,${0.10 + r() * 0.16})`; const x = r() * 256, y = r() * 256; g.fillRect(x, y, 1 + r() * 1.6, 1 + r() * 1.6); }   // поры
+    g.fillStyle = '#a39d8f'; g.fillRect(0, 0, 256, 3); g.fillRect(0, 0, 3, 256); g.fillStyle = '#f6f3ea'; g.fillRect(0, 3, 256, 2); g.fillRect(3, 0, 2, 256);   // швы: тёмная канавка + светлая фаска
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(L / 0.6, W / 0.6); t.anisotropy = aniso; return t; })();
+  const ceilMat = new THREE.MeshStandardMaterial({ map: ceilTex, color: 0xf4f2ea, roughness: 0.95 });
   const slatMat = oakDark;
   const trimMat = std(0x4a3421, 0.6), darkMat = std(0x241d16, 0.8), frameMat = std(0xe3e4d8, 0.6);
   const leather = std(0x2a221c, 0.55), chairWood = new THREE.MeshStandardMaterial({ map: T.oak, color: 0x8a6442, roughness: 0.5 });
   const metal = std(0xb9b4a6, 0.35, { metalness: 0.85 }), brass = std(0xb08a4a, 0.3, { metalness: 0.9 });
-  const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xeaf2f5, roughness: 0.14, metalness: 0, transparent: true, opacity: 0.16, envMapIntensity: 0.45, side: THREE.DoubleSide, depthWrite: false });   // v4.5: стаканы/пепельницы — без белых «бликов»-дисков
-  const waterMat = new THREE.MeshPhysicalMaterial({ color: 0xcfe3ea, roughness: 0.08, transparent: true, opacity: 0.45, envMapIntensity: 1.0, depthWrite: false });
+  const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xdfe9ec, roughness: 0.05, metalness: 0, transparent: true, opacity: 0.11, envMapIntensity: 0.2, side: THREE.DoubleSide, depthWrite: false });   // v4.6: меньше «молочного» отражения env (0.45 → 0.2), тоньше и резче   // v4.5: стаканы/пепельницы — без белых «бликов»-дисков
+  const waterMat = new THREE.MeshPhysicalMaterial({ color: 0xb6cbd2, roughness: 0.1, transparent: true, opacity: 0.34, envMapIntensity: 0.5, depthWrite: true });   // v4.6: вода — не белый цилиндр: прозрачнее, холоднее, без яркого env
   const paperMat = () => new THREE.MeshStandardMaterial({ map: T.paper, color: 0xcfc6b2, roughness: 0.96 });   // v4.5: бумага — не белая (иначе под солнцем 1.0 → белое без фактуры)
   const folderMat = new THREE.MeshStandardMaterial({ map: T.folder, roughness: 0.85 });
   const padMat = std(0xe0cf82, 0.92), blindMat = std(0xcfc9b8, 0.78, { side: THREE.DoubleSide });   // v4.5: жалюзи темнее — не «горят»
@@ -101,6 +107,25 @@ export function buildRoom(scene, renderer) {
   // плинтус
   const base = (w, x, z, ry) => { const m = box(w, 0.1, 0.02, darkMat, x, 0.05, z, root, false); m.rotation.y = ry; };
   base(L, 0, -W / 2 + 0.01, 0); base(L, 0, W / 2 - 0.01, 0); base(W, -L / 2 + 0.01, 0, Math.PI / 2); base(W, L / 2 - 0.01, 0, Math.PI / 2);
+  // v4.6: панель из тёмного дуба по низу глухих стен (как в зале допроса) + полочка-рейка сверху: дальняя (за Роббом, по краям шкафа), левая (по краям шкафа),
+  // задняя (+z) — справа от двери; на задней стене — часы, на левой — рама с документом. Прямоугольники — простыми коробками, материалы существующие
+  const dado = (w, x, z, ry) => { const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; root.add(g);
+    const n = Math.max(1, Math.round(w / 0.6)), st = box(w, 0.86, 0.024, slatMat, 0, 0.53, 0.012, g, false); box(w, 0.03, 0.05, trimMat, 0, 0.975, 0.025, g, false);   // панель 0.10–0.96 м (толщина 24 мм, тыл вплотную к стене), рейка сверху
+    for (let i = 0; i <= n; i++) box(0.03, 0.86, 0.03, trimMat, -w / 2 + i * (w / n), 0.53, 0.03, g, false); };   // стойки (по ним панель читается как обшивка)
+  dado((L - 3.0) / 2 - 0.02, -(3.0 / 2 + (L - 3.0) / 4), -W / 2 + 0.01, 0); dado((L - 3.0) / 2 - 0.02, (3.0 / 2 + (L - 3.0) / 4), -W / 2 + 0.01, 0);   // дальняя стена: по краям шкафа (шкаф 3.0 м по x от −1.5 до 1.5)
+  dado(W / 2 - 1.3 - 0.02, -L / 2 + 0.01, (1.3 + W / 2) / 2, Math.PI / 2); dado(0.6 + W / 2 - 0.02, -L / 2 + 0.01, (-W / 2 - 0.6) / 2, Math.PI / 2);  // левая: шкаф z −0.6…1.3 — панели до и после
+  dado(L / 2 + 0.61 - 0.02, (L / 2 - 0.61) / 2, W / 2 - 0.01, Math.PI); dado(L / 2 - 1.69 - 0.02, -(L / 2 + 1.69) / 2, W / 2 - 0.01, Math.PI);   // задняя: справа и слева от двери (дверь x −1.69…−0.61)
+  { // часы на задней стене (справа от двери): тёмный обод, светлый циферблат, стрелки
+    const g = new THREE.Group(); g.position.set(1.1, 1.95, W / 2 - 0.03); g.rotation.y = Math.PI; root.add(g);
+    const rim = mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.04, 40), darkMat, 0, 0, 0, g, false); rim.rotation.x = Math.PI / 2;
+    const face = mesh(new THREE.CylinderGeometry(0.145, 0.145, 0.042, 40), std(0xe9e4d6, 0.7), 0, 0, 0.001, g, false); face.rotation.x = Math.PI / 2;
+    box(0.012, 0.1, 0.006, darkMat, 0, 0.045, 0.024, g, false).rotation.z = 0.35; box(0.008, 0.13, 0.006, darkMat, 0.045, 0.02, 0.026, g, false).rotation.z = -1.1;   // локальный +z — в комнату
+  }
+  { // рама с документом на левой стене (между шкафом и дальним углом)
+    const g = new THREE.Group(); g.position.set(-L / 2 + 0.03, 1.6, -1.2); g.rotation.y = Math.PI / 2; root.add(g);
+    box(0.62, 0.5, 0.03, darkMat, 0, 0, 0, g, false); mesh(new THREE.PlaneGeometry(0.54, 0.42), std(0x8c8a76, 0.9), 0, 0, 0.017, g, false, false);
+    mesh(new THREE.PlaneGeometry(0.40, 0.30), std(0xb9b19a, 0.95), 0, 0, 0.018, g, false, false);
+  }
 
   /* ── встроенный шкаф-стеллаж (за Роббом, во всю дальнюю стену; и короче — слева) ── */
   const binderGeo = new THREE.BoxGeometry(1, 1, 1);
@@ -216,7 +241,7 @@ export function buildRoom(scene, renderer) {
   sun.position.set(L / 2 + 1.0, 2.4, WIN.z + 0.4); sun.target.position.set(-0.1, 0.3, -0.35);
   sun.castShadow = true; sun.shadow.mapSize.set(Math.min(innerWidth, innerHeight) < 600 ? 1024 : 2048, Math.min(innerWidth, innerHeight) < 600 ? 1024 : 2048);
   const sc = sun.shadow.camera; sc.near = 0.5; sc.far = 8; sc.left = -2.3; sc.right = 2.3; sc.top = 2.3; sc.bottom = -2.3;
-  sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.025; sun.shadow.radius = 2;
+  sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.025; sun.shadow.radius = 3;   // v4.6: radius 2 → 3 (мягче край тени, меньше «мелькания» края при движении камеры)
   root.add(sun); root.add(sun.target);
   const winLight = new THREE.RectAreaLight(0xe4eef5, 1.45, WIN.w, WIN.h);
   winLight.position.set(L / 2 - 0.06, WIN.y0 + WIN.h / 2, WIN.z); winLight.lookAt(0, 0.9, WIN.z - 0.2); root.add(winLight);
@@ -225,6 +250,9 @@ export function buildRoom(scene, renderer) {
   const face = new THREE.DirectionalLight(0xf4ecdd, 0.55); face.position.set(0.3, 1.6, 2.4); face.target.position.set(0, 1.0, -0.6); root.add(face); root.add(face.target);
   const face2 = new THREE.DirectionalLight(0xf4ecdd, 0.7); face2.position.set(0.25, 1.55, -1.8); face2.target.position.set(0, 1.05, 0.6); root.add(face2); root.add(face2.target);   // контр-заполнение: лицо Оппенгеймера (смотрит на −z) иначе в тени
   const ceilFill = new THREE.DirectionalLight(0xfff6ea, 0.5); ceilFill.position.set(0, H, 0.2); ceilFill.target.position.set(0, 0, 0); root.add(ceilFill); root.add(ceilFill.target);
+  // v4.6: отражённый от пола свет на потолок (иначе потолок — тёмно-бурая плита: hemi даёт ему «земляной» цвет) и заполнение на лицо адвоката (контровой свет из окна)
+  const bounce = new THREE.DirectionalLight(0xfff1e2, 0.9); bounce.position.set(0, 0.5, 0.2); bounce.target.position.set(0, H, 0); root.add(bounce); root.add(bounce.target);
+  const face3 = new THREE.DirectionalLight(0xf4ecdd, 0.7); face3.position.set(0.57, 1.45, -0.85); face3.target.position.set(1.22, 1.1, 0.5); root.add(face3); root.add(face3.target);
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   /* ── предметы на столе: кувшины, стаканы, пепельницы, бумага, блокноты, папки, сигареты ── */
@@ -250,7 +278,7 @@ export function buildRoom(scene, renderer) {
   };
   const sheet = (x, z, ry, n = 1) => {
     const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; props.add(g);
-    for (let i = 0; i < n; i++) { const p = mesh(new THREE.PlaneGeometry(0.216, 0.28), paperMat(), (i % 2) * 0.004, 0.0008 * (i + 1), 0, g, false, true); p.rotation.x = -Math.PI / 2; p.rotation.z = (i % 3 - 1) * 0.03; }
+    for (let i = 0; i < n; i++) { const p = mesh(new THREE.PlaneGeometry(0.216, 0.28), paperMat(), (i % 2) * 0.004, 0.0012 * (i + 1), 0, g, false, true); p.rotation.x = -Math.PI / 2; p.rotation.z = (i % 3 - 1) * 0.06; }   // v4.6: зазор 1.2 мм (0.8 — z-fight «мелькание» на телефоне), разброс угла больше
     return g;
   };
   const pad = (x, z, ry) => { const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; props.add(g); box(0.16, 0.012, 0.22, padMat, 0, 0.006, 0, g, false); box(0.012, 0.006, 0.22, std(0x8a7a4a, 0.8), 0, 0.015, -0.08, g, false); const pen = mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.14, 10), std(0x15161a, 0.4), 0.05, 0.018, 0.02, g, false, false); pen.rotation.z = Math.PI / 2; pen.rotation.y = 0.4; };
@@ -311,7 +339,7 @@ export function buildPapers(scene, mats, x, z, ry = 0) {
   const g = new THREE.Group(); g.position.set(x, ROOM.TABLE_H, z); g.rotation.y = ry; scene.add(g);
   for (let i = 0; i < 7; i++) {
     const p = new THREE.Mesh(new THREE.PlaneGeometry(0.216, 0.28), mats.paperMat());
-    p.rotation.x = -Math.PI / 2; p.rotation.z = (i % 3 - 1) * 0.02; p.position.y = 0.0012 * i; p.receiveShadow = true; g.add(p);
+    p.rotation.x = -Math.PI / 2; p.rotation.z = (i % 3 - 1) * 0.04; p.position.y = 0.0018 * i; p.receiveShadow = true; g.add(p);   // v4.6: 1.8 мм шаг (1.2 — z-fight «мелькание» на телефоне)
   }
   const folder = new THREE.Mesh(new RoundedBoxGeometry(0.25, 0.012, 0.32, 2, 0.004), mats.folderMat);
   folder.position.set(0.004, 0.013, 0.002); folder.rotation.y = 0.03; folder.castShadow = true; g.add(folder);

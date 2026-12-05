@@ -5,6 +5,7 @@ const prefix = process.argv[2] || '/home/user/uploads/v6/room/fl';
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const page = await browser.newPage({ viewport: { width: 430, height: 932 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 });
 page.on('pageerror', (e) => console.log('PAGEERROR', e.message.slice(0, 300)));
+page.on('console', (m) => { if (m.type() === 'error' || /Shader Error|GL_INVALID/i.test(m.text())) console.log('CONSOLE', m.text().slice(0, 300)); });
 await page.goto('http://127.0.0.1:8100/hearing/index.html?t=19.7&free=1', { waitUntil: 'load' });
 await page.waitForFunction(() => window.__hearing && window.__hearing.scene && window.__hearing.scene.robb, null, { timeout: 120000 });
 const st = () => page.evaluate(() => { const h = window.__hearing; const d = h.dbg(); return { state: h.state, t: +d.t.toFixed(2), lid: +d.lid.toFixed(2), fade: +d.fade.toFixed(2), focus: +d.focus.toFixed(2), vig: +d.vig.toFixed(2), blur: +d.blur.toFixed(2), curtain: +d.curtain.toFixed(2), free: d.free, yaw: d.yaw, pitch: d.pitch, hint: +getComputedStyle(document.getElementById('hint')).opacity }; });

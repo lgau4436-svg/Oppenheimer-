@@ -8,6 +8,7 @@ const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable
 const page = await browser.newPage({ viewport: { width: 430, height: 932 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true });
 const errors = [];
 page.on('pageerror', (e) => errors.push('PAGEERROR ' + e.message));
+page.on('console', (m) => { if (m.type() === 'error' || /Shader Error|GL_INVALID|THREE\.WebGLProgram/i.test(m.text())) errors.push('CONSOLE ' + m.text().slice(0, 400)); });
 await page.goto('http://127.0.0.1:8100/hearing/index.html?t=3', { waitUntil: 'load' });
 await page.waitForFunction(() => window.__hearing && window.__hearing.scene && window.__hearing.scene.robb, null, { timeout: 120000 });
 await page.evaluate(() => window.__hearing.ready);

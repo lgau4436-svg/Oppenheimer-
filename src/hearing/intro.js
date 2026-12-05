@@ -30,7 +30,9 @@ export function createHearingIntro(canvas, opts = {}) {
   const S = buildScene(scene, renderer);
 
   /* ── постобработка: bloom + виньетка + «веки» (чёрные шторки) + расфокус + лёгкое зерно ── */
-  const composer = new EffectComposer(renderer);
+  // v4.6: MSAA в цели композера — «мелькание» тонких вещей (жалюзи, корешки, рейки стульев) при движении камеры; antialias у рендерера с постобработкой не работает
+  const msaa = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: IS_PHONE ? 4 : 8 });
+  const composer = new EffectComposer(renderer, msaa);
   composer.addPass(new RenderPass(scene, camera));
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.07, 0.35, 1.6);   // v4.5: bloom почти выключен — только настоящие HDR-источники (было 0.2/0.5/1.1: белые ореолы вокруг бумаги и стаканов)
   composer.addPass(bloom);
@@ -388,6 +390,7 @@ export function createHearingIntro(canvas, opts = {}) {
     get state() { return state; },
     ready: S.people,                                            // промис: фигуры загружены и расставлены
     scene: S,
+    camera, renderer, THREE,                                     // v4.6: для диагностики (raycast из tools/eyeray.mjs)
   };
   frame(performance.now());
   return api;
