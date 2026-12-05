@@ -371,7 +371,7 @@ function figureMaterial(tex) {
             if (em2 > 0.001) {
               // v4.8/v4.9: радужка и зрачок — ПРОЦЕДУРНО (круг по uv, без textureLod/веток: на iOS textureLod давал белый овал).
               // Текстура — белок/веки/ресницы; белок в раскрытии притемняем до уровня кожи (иначе на iPhone «светится» белым)
-              float edge = ec.z + 0.021 * (1.0 - 2.0 * uBlink);
+              float edge = ec.y + 0.021 * (1.0 - 2.0 * uBlink);                 // v4.9a: ec — vec2 (было ec.z → шейдер не компилировался, фигуры исчезли)
               eyeW = em2 * (1.0 - smoothstep(edge - 0.004, edge + 0.004, vUvH.y));
               vec2 px = vec2((vUvH.x - ec.x) * 640.0, (vUvH.y - ec.y) * 947.0);   // пиксели портрета
               float ir = length(px);
@@ -379,7 +379,7 @@ function figureMaterial(tex) {
               float limb = smoothstep(10.0, 20.0, ir);                           // темнее к лимбу
               float pupT = 1.0 - smoothstep(6.5, 8.5, ir);                       // зрачок r ≈ 7.5 px
               float glint = 1.0 - smoothstep(1.5, 4.5, length(px - vec2(-6.0, -6.0)));   // блик слева-сверху
-              float skinL = dot(texture2D(uFace, vec2(ec.x, ec.z - 0.085)).rgb, vec3(0.3, 0.59, 0.11));   // кожа под глазом
+              float skinL = max(0.02, dot(texture2D(uFace, vec2(ec.x, ec.y - 0.085)).rgb, vec3(0.3, 0.59, 0.11)));   // кожа под глазом
               float eL = dot(f.rgb, vec3(0.3, 0.59, 0.11));
               float sclK = smoothstep(skinL * 0.9, skinL * 1.4, eL) * (1.0 - irisT);   // светлее кожи на >40 % — считаем белком
               vec3 eye = mix(f.rgb, vec3(min(eL, skinL * 1.15)) * vec3(1.0, 0.97, 0.93), sclK * 0.85);
