@@ -118,7 +118,7 @@ export function createHearingIntro(canvas, opts = {}) {
   const onMove = (e) => {
     if (!freeOn || !dragging || e.pointerId !== dragId) return;
     free.yaw -= (e.clientX - lastX) * 0.0032; free.pitch -= (e.clientY - lastY) * 0.0028;
-    free.pitch = Math.max(-1.1, Math.min(0.9, free.pitch));         // −63°…+52°: стол/руки и потолок
+    free.pitch = Math.max(-0.72, Math.min(0.9, free.pitch));        // v4.7: вниз не ниже −41° (было −63°: заглядывали под стол — «обрубки» брюк); вверх +52°
     moved = Math.max(moved, Math.hypot(e.clientX - downX, e.clientY - downY));
     lastX = e.clientX; lastY = e.clientY;
   };
@@ -171,6 +171,7 @@ export function createHearingIntro(canvas, opts = {}) {
     if (f > 0.95) L.hand.thumb(1);
     else L.hand.thumb(0.1);
     R.hand.thumb(0.1 + 0.1 * s);
+    R.hand.spread(0.7); L.hand.spread(0.7);   // v4.7: пальцы разведены (после curl — curl сбрасывает корневые кости в restQ)
   }
 
   let stompLid = 0, firstPerson = false, seekHold = false, started = false, t0 = 0;   // stompLid не используется: толпа идёт на чёрном (dbg() его читает)

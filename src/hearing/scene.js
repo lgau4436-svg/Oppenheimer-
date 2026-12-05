@@ -40,7 +40,7 @@ export function buildScene(scene, renderer) {
     // имена рук как в man.js: 'R' = локальный +x (здесь — мир +x). Локти на столе у дальнего края, кисти — к нам
     robb.poseArm('R', V3(0.05 + 0.26, TABLE_H + 0.03, -0.30), V3(0.05 + 0.28, TABLE_H + 0.015, -0.04), V3(-0.03, -0.08, 1));
     robb.poseArm('L', V3(0.05 - 0.26, TABLE_H + 0.03, -0.30), V3(0.05 - 0.28, TABLE_H + 0.015, -0.04), V3(0.03, -0.08, 1));
-    for (const k of ['R', 'L']) { const h = robb.arms[k].hand; for (let i = 0; i < 4; i++) h.curl(i, 0.18); h.thumb(0.15); }
+    for (const k of ['R', 'L']) { const h = robb.arms[k].hand; for (let i = 0; i < 4; i++) h.curl(i, 0.18); h.thumb(0.15); h.spread(1); }   // v4.7: пальцы разведены — не «варежка»
     robb.group.updateMatrixWorld(true);
     robb.lookAtWorld(V3(0, -0.1, 1));                           // лицо — на нас (наклон корпуса компенсируется автоматически)
     robb.headBaseQ = robb.head.quaternion.clone();
@@ -55,7 +55,7 @@ export function buildScene(scene, renderer) {
     // local +x ('R') → мир (−0.9, 0, 0.43): рука со стороны нас/центра; 'L' — со стороны окна, лежит на бумагах
     law.poseArm('R', V3(1.22 - 0.19, 0.80, 0.49), V3(1.22 - 0.15, TABLE_H + 0.015, 0.25), V3(-0.15, -0.03, -1));
     law.poseArm('L', V3(1.22 + 0.19, 0.80, 0.42), V3(1.22 - 0.02, TABLE_H + 0.035, 0.19), V3(-0.6, -0.03, -0.8));
-    for (const k of ['R', 'L']) { const h = law.arms[k].hand; for (let i = 0; i < 4; i++) h.curl(i, 0.12); h.thumb(0.05); }
+    for (const k of ['R', 'L']) { const h = law.arms[k].hand; for (let i = 0; i < 4; i++) h.curl(i, 0.12); h.thumb(0.05); h.spread(1); }
     law.group.updateMatrixWorld(true);
     scene.add(law.group);
 
@@ -72,7 +72,7 @@ export function buildScene(scene, renderer) {
     me.setFirstPerson(false);
     me.poseArm('R', V3(-0.24, 0.80, ME_Z - 0.2), V3(-0.16, TABLE_H + 0.02, ME_Z - 0.46), V3(0, -0.06, -1));  // локально R → мир −x = наша ЛЕВАЯ
     me.poseArm('L', V3(0.24, 0.80, ME_Z - 0.2), V3(0.16, TABLE_H + 0.02, ME_Z - 0.46), V3(0, -0.06, -1));   // локально L → мир +x = наша ПРАВАЯ
-    for (const k of ['R', 'L']) { const h = me.arms[k].hand; h.relaxAll(); h.thumb(0.1); }
+    for (const k of ['R', 'L']) { const h = me.arms[k].hand; h.relaxAll(); h.thumb(0.1); h.spread(0.7); }
     me.group.updateMatrixWorld(true);
     scene.add(me.group);
 

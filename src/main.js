@@ -1022,30 +1022,25 @@ async function begin(withSound) {
   enterWithSound = withSound;
   runHearing(withSound);
 }
-// пролог (~9 с): он сидит в поле, музыки нет — только дальний топот. Камера идёт к нему, к глазу —
-// и в зрачке открывается вселенная: дыра. Она вспыхивает у него в глазах — белое — и мы в 1923-м.
+// пролог (~6 с, v4.7 — без «он сидит в поле»): сразу крупный план глаза, музыки нет — только дальний топот. Камера медленно
+// наезжает на зрачок — и в нём открывается вселенная: дыра. Она вспыхивает у него в глазах — белое — и мы в 1923-м.
 function startPrologue(withSound) {
   prologue = true; document.body.classList.add('pro');
   const pro = $('#prologue'), wide = $('#pro-wide'), eye = $('#pro-eye');
   pro.classList.add('on');
   if (withSound) audio.stomp(true, true);
   eyeView();                                               // за картинкой уже стоит дыра — камера смотрит на неё в упор
-  const [fx, fy] = coverOrigin(wide, 0.5, 0.40);            // его лицо
   const [px, py] = coverOrigin(eye, 0.49, 0.46);            // зрачок
-  wide.style.transformOrigin = `${(fx * 100).toFixed(2)}% ${(fy * 100).toFixed(2)}%`;
-  wide.style.transition = 'transform 3.4s cubic-bezier(.5,0,.9,.4), opacity 1.1s ease';
-  requestAnimationFrame(() => { wide.style.transform = 'scale(2.6)'; });
-  schedule(() => {
-    eye.style.transition = 'opacity 1.1s ease, transform 3.6s cubic-bezier(.4,0,.8,.4)';
-    eye.style.transformOrigin = `${(px * 100).toFixed(2)}% ${(py * 100).toFixed(2)}%`;
-    eye.style.opacity = '1'; wide.style.opacity = '0';
-    requestAnimationFrame(() => { eye.style.transform = 'scale(1.9)'; });
-  }, 2900);
-  schedule(() => { holeTarget = 1; openPupil(pro, (px * 100).toFixed(2), (py * 100).toFixed(2), 1900); }, 4200);
-  schedule(() => { if (withSound) audio.flare(); flareT = performance.now(); }, 5600);      // квазар — в его глазах
-  schedule(() => { flashEl.style.transition = 'none'; flashEl.style.opacity = reduced ? '0.85' : '1'; if (withSound) audio.tinnitus(true, 0.02); }, 8500);
-  schedule(() => { finishPrologue(); flareT = -1; bh.uniforms.uFlare.value = 0; bh.setBloom(0.5); enterChapter(0); }, 8700);
-  schedule(() => { flashEl.style.transition = 'opacity 3s ease-out'; flashEl.style.opacity = '0'; }, 8900);
+  if (wide) wide.style.display = 'none';                   // кадр «в поле» не показываем
+  eye.style.transformOrigin = `${(px * 100).toFixed(2)}% ${(py * 100).toFixed(2)}%`;
+  eye.style.transition = 'transform 3.6s cubic-bezier(.4,0,.8,.4)';
+  eye.style.opacity = '1'; eye.style.transform = 'scale(1.0)';
+  requestAnimationFrame(() => { requestAnimationFrame(() => { eye.style.transform = 'scale(1.9)'; }); });
+  schedule(() => { holeTarget = 1; openPupil(pro, (px * 100).toFixed(2), (py * 100).toFixed(2), 1900); }, 1300);
+  schedule(() => { if (withSound) audio.flare(); flareT = performance.now(); }, 2700);      // квазар — в его глазах
+  schedule(() => { flashEl.style.transition = 'none'; flashEl.style.opacity = reduced ? '0.85' : '1'; if (withSound) audio.tinnitus(true, 0.02); }, 5600);
+  schedule(() => { finishPrologue(); flareT = -1; bh.uniforms.uFlare.value = 0; bh.setBloom(0.5); enterChapter(0); }, 5800);
+  schedule(() => { flashEl.style.transition = 'opacity 3s ease-out'; flashEl.style.opacity = '0'; }, 6000);
   setTimeout(() => $('#hint-next').classList.remove('show'), 20000);
 }
 $('#btn-enter').addEventListener('click', () => begin(true));

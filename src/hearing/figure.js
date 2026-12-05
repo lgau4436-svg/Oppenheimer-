@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { MODEL_URL, PPL, SKIN, HAIR, EYE } from './pplpaths.js';
+import { MODEL_URL, PPL, SKIN, HAIR, EYE, EYEC } from './pplpaths.js';
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const X_AXIS = new THREE.Vector3(1, 0, 0), Y_AXIS = new THREE.Vector3(0, 1, 0), Z_AXIS = new THREE.Vector3(0, 0, 1);
@@ -275,6 +275,7 @@ function figureMaterial(tex) {
     sh.uniforms.uSkin = { value: tex.skin || new THREE.Color(0xc9a089) };
     sh.uniforms.uHair = { value: tex.hair || new THREE.Color(0x3a3028) };
     sh.uniforms.uEye = { value: tex.eye || new THREE.Color(0x4a3220) };   // v4.6: цвет радужки (pplpaths.EYE)
+    sh.uniforms.uEyeC = { value: tex.eyec || new THREE.Vector3(0.139, 0.446, 0) };   // v4.7: центры глаз на портрете (pplpaths.EYEC): x = половина IPD (u), y = v
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
         attribute float aHead; attribute float aHand;
@@ -287,7 +288,7 @@ function figureMaterial(tex) {
         vNeck = smoothstep(-0.045, -0.012, vUvH.y) * (1.0 - smoothstep(0.22, 0.30, vUvH.y)) * (1.0 - smoothstep(rMaxN - 0.008, rMaxN + 0.004, length(position.xz)));   // v4.6: красим до самого воротника (в переходе 1.49–1.503 был виден увеличенный тёмный срез тело-текстуры — «грязная» полоса); радиус у низа 0.097 — трапеции плеч не задеваем   // низ — строго от 1.49 м: трапеции плеч (y 1.47–1.49, r 0.08–0.17) не красим (иначе «персиковая» дымка на пиджаке)   // v4.5: шея меша r 0.07–0.10 (замер) — красим всю, до подбородка   // шея: по высоте и по радиусу от оси (плечи/воротник дальше)`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform sampler2D uFront, uBack, uFace; uniform vec3 uSkin, uHair, uEye; uniform float uBlink; varying vec2 vUvB; varying vec2 vUvH; varying vec3 vNObj; varying float vHead; varying float vHand; varying float vNeck;
+        uniform sampler2D uFront, uBack, uFace; uniform vec3 uSkin, uHair, uEye, uEyeC; uniform float uBlink; varying vec2 vUvB; varying vec2 vUvH; varying vec3 vNObj; varying float vHead; varying float vHand; varying float vNeck;
         float gFaceW = 0.0; vec2 gFaceUv = vec2(0.5);   // v4.5: uv портрета и вес лица — из них строим рельеф (bump) в normal_fragment_maps
         vec3 perturbNormalArb(vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDirection) {
           vec3 vSigmaX = normalize(dFdx(surf_pos.xyz)); vec3 vSigmaY = normalize(dFdy(surf_pos.xyz)); vec3 vN = surf_norm;
@@ -324,7 +325,7 @@ function figureMaterial(tex) {
           // планарная проекция тела на затылке смазана (голова там ~100 px). Цвет-запас — uHair
           vec3 neckCol = (texture2D(uFace, vec2(0.3, 0.36)).rgb + texture2D(uFace, vec2(0.7, 0.36)).rgb + texture2D(uFace, vec2(0.5, 0.3)).rgb) / 3.0;   // v4.5: ровный тон кожи — щёки/подгубье (один тексель (0.5,0.6) попадал в тень переносицы → бурая шея)
           if (vHead > 0.35) {
-            float hk = clamp(smoothstep(0.15, -0.2, vNObj.z) + smoothstep(0.44, 0.56, vUvH.y) * (1.0 - smoothstep(0.3, 0.6, vNObj.z)), 0.0, 1.0) * smoothstep(0.35, 0.6, vHead);
+            float hk = clamp(smoothstep(0.15, -0.2, vNObj.z) + smoothstep(0.62, 0.72, vUvH.y) * (1.0 - smoothstep(0.3, 0.6, vNObj.z)), 0.0, 1.0) * smoothstep(0.35, 0.6, vHead);   // v4.7: 0.44→0.62 — «дуга волос» на лбу над очками была на уровне бровей
             float hv = 0.9 + 0.1 * clamp((vUvH.y - 0.45) / 0.35, 0.0, 1.0);
             vec4 hs = texture2D(uFace, vec2(vUvH.x, hv));
             // фактура волос: яркость планарной проекции затылка (там волосы, хоть и размытые) модулирует цвет; полоса портрета — где она непрозрачна
@@ -352,8 +353,8 @@ function figureMaterial(tex) {
               // тёмная линия ресниц — тонкая (0.002 по v) и только по кромке века
               vec3 fc = f.rgb;
               for (int e = 0; e < 2; e++) {
-                vec2 c = e == 0 ? vec2(0.37, 0.446) : vec2(0.63, 0.446);
-                vec2 d = (vUvH - c) / vec2(0.076, 0.029);
+                vec2 c = e == 0 ? vec2(0.5 - uEyeC.x, uEyeC.y) : vec2(0.5 + uEyeC.x, uEyeC.y);
+                vec2 d = (vUvH - c) / vec2(0.78 * uEyeC.x, 0.027);
                 float em = 1.0 - smoothstep(0.85, 1.0, dot(d, d));
                 float edge = c.y + 0.029 * (1.0 - 2.0 * uBlink);
                 float cov = em * smoothstep(edge - 0.004, edge + 0.004, vUvH.y);
@@ -368,29 +369,25 @@ function figureMaterial(tex) {
             // отделяем по насыщенности: кожа тёплая ((r−b)/L ≈ 0.8), белок почти серый (≈ 0.2). Белок — слоновая кость, темнее кожи века,
             // радужка — цвет uEye (радиус 18 px портрета), зрачок чёрный, сверху тень верхнего века; под моргом (веко = кожа) не красим.
             // Центры глаз u 0.37/0.63, v 0.446 (как в морге), раскрытие ≈ 100×56 px
-            vec2 ec = abs(vUvH.x - 0.5) > 0.13 ? vec2(0.63, 0.446) : vec2(0.37, 0.446);
-            vec2 ed = (vUvH - ec) / vec2(0.076, 0.029);
+            vec2 ec = abs(vUvH.x - 0.5) > uEyeC.x ? vec2(0.5 + uEyeC.x, uEyeC.y) : vec2(0.5 - uEyeC.x, uEyeC.y);
+            vec2 ed = (vUvH - ec) / vec2(0.78 * uEyeC.x, 0.027);
             float em2 = 1.0 - smoothstep(0.85, 1.0, dot(ed, ed));
             float eyeW = 0.0;
             if (em2 > 0.001) {
-              float edge = ec.y + 0.021 * (1.0 - 2.0 * uBlink);            // верх/низ века при морге
+              // v4.7: никакой перекраски — на iPhone «успокоение белка» по яркости/насыщенности красило серо-голубую радужку в белый
+              // («зомби-глаза»). Текстура глаз цела (ppl_textures: силуэт залит), оставляем её как есть + мягкая тень верхнего века
+              float shade = 0.22 * em2 * smoothstep(-0.004, 0.024, vUvH.y - ec.y);
+              f.rgb *= 1.0 - shade;
+              float edge = ec.y + 0.021 * (1.0 - 2.0 * uBlink);
               eyeW = em2 * (1.0 - smoothstep(edge - 0.004, edge + 0.004, vUvH.y));
-              // текстура глаз теперь целая (ppl_textures: силуэт залит, радужка непрозрачна) — только чуть «успокаиваем» белок:
-              // светлые малонасыщенные пиксели (белок) слегка сереют и темнеют сверху под веком, радужку не трогаем (она тёмная)
-              float eL = dot(f.rgb, vec3(0.3, 0.59, 0.11));
-              float sat = (f.r - f.b) / (eL + 0.02);
-              float scl = smoothstep(0.10, 0.16, eL) * (1.0 - smoothstep(0.30, 0.55, sat));
-              vec3 sclC = mix(f.rgb, vec3(eL) * vec3(1.0, 0.97, 0.92) * 0.92, 0.75);
-              sclC *= 1.0 - 0.30 * smoothstep(-0.002, 0.021, vUvH.y - ec.y);
-              f.rgb = mix(f.rgb, sclC, scl * eyeW);
             }
             float fwE = max(fw, eyeW);                                                 // внутри глаза альфа-дыры портрета не показываем
             diffuseColor.rgb = mix(diffuseColor.rgb, f.rgb, fwE);
             gFaceUv = vec2(clamp(vUvH.x, 0.5 - 0.5 * um, 0.5 + 0.5 * um), vUvH.y); gFaceW = fw * (1.0 - uBlink * 0.6) * (1.0 - eyeW);   // веко и раскрытие глаза — без рельефа из портрета: градиент «радужка/белок» ломал нормаль → «щели» вместо глаз
             // бока головы (скулы-уши), где портрета нет — планарная проекция тела даёт смаз: красим кожей (цвет с портрета, носогубная область), чуть темнее. v4.6: и за эллипсом портрета (outE) — вертикальные полосы «растянутого» края
             vec3 side = neckCol * 0.85;
-            float sm2 = smoothstep(0.35, 0.6, vHead) * (1.0 - hk) * (1.0 - fw) * smoothstep(-0.6, 0.2, vNObj.z);
-            float outE = smoothstep(0.0, 0.10, abs(vUvH.x - 0.5) - 0.5 * um);
+            float sm2 = smoothstep(0.35, 0.6, vHead) * (1.0 - hk) * (1.0 - fw) * smoothstep(-0.6, 0.2, vNObj.z) * smoothstep(0.26, 0.36, vUvH.y);   // v4.7: только выше подбородка — иначе кожа «текла» на воротник/плечи
+            float outE = smoothstep(0.0, 0.10, abs(vUvH.x - 0.5) - 0.5 * um) * smoothstep(0.26, 0.36, vUvH.y);
             sm2 = clamp(sm2 + outE, 0.0, 1.0);
             diffuseColor.rgb = mix(diffuseColor.rgb, side, sm2);
           }
@@ -431,11 +428,19 @@ export async function makeFigure(opts) {
   // v4.6: первое лицо — отдельный меш ТОЛЬКО из треугольников рук (aArm ≥ 0.05 у всех трёх вершин): без «увода» скрытых вершин
   // на y = −50 (растянутые треугольники от плеча вниз + ветка в вершинном шейдере: на телефоне (v4.5) кисть при обзоре пропадала,
   // рукав оставался). Тело в первом лице — только как отбрасыватель тени (цвет и глубину не пишет)
-  const ia = g.index.array, armTris = [];
-  for (let t = 0; t < ia.length; t += 3) if (aArm[ia[t]] >= 0.05 && aArm[ia[t + 1]] >= 0.05 && aArm[ia[t + 2]] >= 0.05) armTris.push(ia[t], ia[t + 1], ia[t + 2]);
+  const ia = g.index.array, armTris = [], legTris = [];
+  const isLeg = (i) => aArm[i] < 0.05 && py.getY(i) < 1.04;                       // v4.7: ниже талии и не рука — таз, бёдра, голени, стопы
+  for (let t = 0; t < ia.length; t += 3) {
+    if (aArm[ia[t]] >= 0.05 && aArm[ia[t + 1]] >= 0.05 && aArm[ia[t + 2]] >= 0.05) armTris.push(ia[t], ia[t + 1], ia[t + 2]);
+    else if (isLeg(ia[t]) && isLeg(ia[t + 1]) && isLeg(ia[t + 2])) legTris.push(ia[t], ia[t + 1], ia[t + 2]);
+  }
   const gArms = g.clone(); gArms.setIndex(armTris);                 // clone: те же типизированные массивы атрибутов, свой индекс
   const smArms = new THREE.SkinnedMesh(gArms, mat); smArms.castShadow = true; smArms.receiveShadow = true; smArms.frustumCulled = false;
   smArms.bind(skeleton, new THREE.Matrix4()); smArms.visible = false; oldParent.add(smArms);
+  // v4.7: первое лицо — свои ноги/таз тоже видимы (иначе при взгляде вниз — «обрубки» чужих брюк под столом); корпус выше талии скрыт
+  const gLegs = g.clone(); gLegs.setIndex(legTris);
+  const smLegs = new THREE.SkinnedMesh(gLegs, mat); smLegs.castShadow = true; smLegs.receiveShadow = true; smLegs.frustumCulled = false;
+  smLegs.bind(skeleton, new THREE.Matrix4()); smLegs.visible = false; oldParent.add(smLegs);
   const gShadow = g.clone();
   const smShadow = new THREE.SkinnedMesh(gShadow, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })); smShadow.castShadow = true; smShadow.receiveShadow = false; smShadow.frustumCulled = false;
   smShadow.bind(skeleton, new THREE.Matrix4()); smShadow.visible = false; oldParent.add(smShadow);
@@ -450,6 +455,9 @@ export async function makeFigure(opts) {
     const upper = B(new RegExp('^upper_arm' + side)), fore = B(new RegExp('^forearm' + side)), hand = B(new RegExp('^hand' + side));
     root.updateMatrixWorld(true);                            // длины звеньев — в мировых метрах (у узла модели scale 0.875)
     const L1 = fore.getWorldPosition(V3(0, 0, 0)).distanceTo(upper.getWorldPosition(V3(0, 0, 0))), L2 = hand.getWorldPosition(V3(0, 0, 0)).distanceTo(fore.getWorldPosition(V3(0, 0, 0)));
+    // v4.7: пропорции — рукава толще («палки»), кисть меньше («копыта»). Кость лежит вдоль локальной Y: масштаб X/Z — поперёк, длина звена не меняется,
+    // позиция сустава-потомка не сдвигается. Кисть наследует масштаб предплечья → дополнительно 0.86/0.88/0.86
+    upper.scale.set(1.16, 1, 1.16); fore.scale.set(1.10, 1, 1.10); hand.scale.set(0.80, 0.86, 0.80);
     const fingerBones = [0, 1, 2, 3, 4].map((f) => {
       const rx = new RegExp(`^finger${side}_${f}_(\\d+)$`);
       const arr = bones.map((b, i) => ({ b, i, j: rx.exec(b.name) })).filter((o) => o.j).sort((x, y) => +x.j[1] - +y.j[1]).map((o) => o.b);
@@ -572,10 +580,10 @@ export async function makeFigure(opts) {
       aim(foot, B(new RegExp('^toe' + side)), toW(toes)); group.updateMatrixWorld(true);
     }
   }
-  function setFirstPerson(v) { sm.visible = !v; smArms.visible = !!v; smShadow.visible = !!v; mat.side = THREE.DoubleSide; }   // v4.6: глазные впадины GLB после скиннинга дают back-facing треугольники (см. dbg12) — на FrontSide «дыры» вместо глаз; меш консистентен, DoubleSide безопасен   // первое лицо: только руки (срез плеча — открытый, DoubleSide), тело — тень
+  function setFirstPerson(v) { sm.visible = !v; smArms.visible = !!v; smLegs.visible = !!v; smShadow.visible = !!v; mat.side = THREE.DoubleSide; }   // v4.6: глазные впадины GLB после скиннинга дают back-facing треугольники (см. dbg12) — на FrontSide «дыры» вместо глаз; меш консистентен, DoubleSide безопасен   // первое лицо: только руки (срез плеча — открытый, DoubleSide), тело — тень
   const rigInfo = {}; for (const side of ['L', 'R']) rigInfo[side] = { aK: RIG.hands[side].aK, axis: RIG.hands[side].axis.toArray().map(v=>+v.toFixed(2)), palm: RIG.hands[side].palm.toArray().map(v=>+v.toFixed(2)), thumbSide: RIG.hands[side].thumbSide, joints: RIG.hands[side].joints.map(J=>[J.finger, J.pos.toArray().map(v=>+v.toFixed(3)), +J.len.toFixed(3)]), n: RIG.hands[side].weights.size };
   const rig = {}; for (const side of ['L', 'R']) rig[side] = { palm: RIG.hands[side].palm.clone(), axis: RIG.hands[side].axis.clone(), weights: RIG.hands[side].weights };
-  return { group, root, mesh: sm, meshArms: smArms, upper: upperObj, head, neck, arms, poseArm, lookAtWorld, sit, setFirstPerson, bones, mat, headBaseQ: new THREE.Quaternion(), rigInfo, rig,
+  return { group, root, mesh: sm, meshArms: smArms, meshLegs: smLegs, upper: upperObj, head, neck, arms, poseArm, lookAtWorld, sit, setFirstPerson, bones, mat, headBaseQ: new THREE.Quaternion(), rigInfo, rig,
     setBlink(k) { mat.userData.blink.value = Math.max(0, Math.min(1, k)); } };
 }
 
@@ -585,9 +593,9 @@ export function loadPeopleTextures(renderer) {
   const load = (p) => new Promise((res, rej) => new THREE.TextureLoader().load(p, (t) => {
     t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); t.generateMipmaps = true; res(t);
   }, undefined, rej));
-  const L = (f, b, c, skin, hair, eye) => Promise.all([load(f), load(b), load(c)]).then(([front, back, face]) => ({ front, back, face, skin: new THREE.Color(skin), hair: new THREE.Color(hair), eye: new THREE.Color(eye) }));
-  loads.robb = L(PPL.robbFront, PPL.robbBack, PPL.robbFace, SKIN.robb, HAIR.robb, EYE.robb);
-  loads.law = L(PPL.lawFront, PPL.lawBack, PPL.lawFace, SKIN.law, HAIR.law, EYE.law);
-  loads.me = L(PPL.meFront, PPL.meBack, PPL.meFace, SKIN.opp, HAIR.opp, EYE.opp);
+  const L = (f, b, c, skin, hair, eye, eyec) => Promise.all([load(f), load(b), load(c)]).then(([front, back, face]) => ({ front, back, face, skin: new THREE.Color(skin), hair: new THREE.Color(hair), eye: new THREE.Color(eye), eyec: new THREE.Vector3(eyec[0], eyec[1], 0) }));
+  loads.robb = L(PPL.robbFront, PPL.robbBack, PPL.robbFace, SKIN.robb, HAIR.robb, EYE.robb, EYEC.robb);
+  loads.law = L(PPL.lawFront, PPL.lawBack, PPL.lawFace, SKIN.law, HAIR.law, EYE.law, EYEC.law);
+  loads.me = L(PPL.meFront, PPL.meBack, PPL.meFace, SKIN.opp, HAIR.opp, EYE.opp, EYEC.opp);
   return Promise.all([loads.robb, loads.law, loads.me]).then(([robb, law, me]) => ({ robb, law, me, opp: me }));
 }

@@ -80,7 +80,7 @@ export function buildRoom(scene, renderer) {
   const leather = std(0x2a221c, 0.55), chairWood = new THREE.MeshStandardMaterial({ map: T.oak, color: 0x8a6442, roughness: 0.5 });
   const metal = std(0xb9b4a6, 0.35, { metalness: 0.85 }), brass = std(0xb08a4a, 0.3, { metalness: 0.9 });
   const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xdfe9ec, roughness: 0.05, metalness: 0, transparent: true, opacity: 0.11, envMapIntensity: 0.2, side: THREE.DoubleSide, depthWrite: false });   // v4.6: меньше «молочного» отражения env (0.45 → 0.2), тоньше и резче   // v4.5: стаканы/пепельницы — без белых «бликов»-дисков
-  const waterMat = new THREE.MeshPhysicalMaterial({ color: 0xb6cbd2, roughness: 0.1, transparent: true, opacity: 0.34, envMapIntensity: 0.5, depthWrite: true });   // v4.6: вода — не белый цилиндр: прозрачнее, холоднее, без яркого env
+  const waterMat = new THREE.MeshPhysicalMaterial({ color: 0xb6cbd2, roughness: 0.1, transparent: true, opacity: 0.34, envMapIntensity: 0.5, depthWrite: false });   // v4.7: depthWrite false — вода писала глубину → сквозь стекло «квадратные» вырезы бумаги   // v4.6: вода — не белый цилиндр: прозрачнее, холоднее, без яркого env
   const paperMat = () => new THREE.MeshStandardMaterial({ map: T.paper, color: 0xcfc6b2, roughness: 0.96 });   // v4.5: бумага — не белая (иначе под солнцем 1.0 → белое без фактуры)
   const folderMat = new THREE.MeshStandardMaterial({ map: T.folder, roughness: 0.85 });
   const padMat = std(0xe0cf82, 0.92), blindMat = std(0xcfc9b8, 0.78, { side: THREE.DoubleSide });   // v4.5: жалюзи темнее — не «горят»
@@ -258,20 +258,20 @@ export function buildRoom(scene, renderer) {
   /* ── предметы на столе: кувшины, стаканы, пепельницы, бумага, блокноты, папки, сигареты ── */
   const props = new THREE.Group(); props.position.y = ROOM.TABLE_H; root.add(props);
   const pitcher = (x, z) => {
-    const g = new THREE.Group(); g.position.set(x, 0, z); props.add(g);
+    const g = new THREE.Group(); g.position.set(x, 0, z); g.renderOrder = 20; props.add(g);
     mesh(new THREE.CylinderGeometry(0.052, 0.058, 0.21, 28, 1, true), glassMat, 0, 0.105, 0, g, false, false);
     mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.006, 28), glassMat, 0, 0.003, 0, g, false, false);
-    mesh(new THREE.CylinderGeometry(0.049, 0.054, 0.15, 24), waterMat, 0, 0.08, 0, g, false, false);
+    mesh(new THREE.CylinderGeometry(0.049, 0.054, 0.15, 24), waterMat, 0, 0.08, 0, g, false, false).renderOrder = 19;
     const h = mesh(new THREE.TorusGeometry(0.04, 0.007, 10, 20, Math.PI), glassMat, 0.058, 0.12, 0, g, false, false); h.rotation.z = -Math.PI / 2;
   };
   const glass = (x, z, water = true) => {
-    const g = new THREE.Group(); g.position.set(x, 0, z); props.add(g);
+    const g = new THREE.Group(); g.position.set(x, 0, z); g.renderOrder = 20; props.add(g);
     mesh(new THREE.CylinderGeometry(0.034, 0.03, 0.1, 24, 1, true), glassMat, 0, 0.05, 0, g, false, false);
     mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.005, 24), glassMat, 0, 0.0025, 0, g, false, false);
-    if (water) mesh(new THREE.CylinderGeometry(0.03, 0.028, 0.055, 20), waterMat, 0, 0.032, 0, g, false, false);
+    if (water) mesh(new THREE.CylinderGeometry(0.03, 0.028, 0.055, 20), waterMat, 0, 0.032, 0, g, false, false).renderOrder = 19;
   };
   const ashtray = (x, z) => {
-    const g = new THREE.Group(); g.position.set(x, 0, z); props.add(g);
+    const g = new THREE.Group(); g.position.set(x, 0, z); g.renderOrder = 20; props.add(g);
     mesh(new THREE.CylinderGeometry(0.062, 0.055, 0.022, 28, 1, true), glassMat, 0, 0.011, 0, g, false, false);
     mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.006, 28), glassMat, 0, 0.003, 0, g, false, false);
     const cig = mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.07, 8), std(0xf2efe6, 0.8), 0.02, 0.012, 0.0, g, false, false); cig.rotation.z = Math.PI / 2; cig.rotation.y = 0.6;
@@ -281,17 +281,16 @@ export function buildRoom(scene, renderer) {
     for (let i = 0; i < n; i++) { const p = mesh(new THREE.PlaneGeometry(0.216, 0.28), paperMat(), (i % 2) * 0.004, 0.0012 * (i + 1), 0, g, false, true); p.rotation.x = -Math.PI / 2; p.rotation.z = (i % 3 - 1) * 0.06; }   // v4.6: зазор 1.2 мм (0.8 — z-fight «мелькание» на телефоне), разброс угла больше
     return g;
   };
-  const pad = (x, z, ry) => { const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; props.add(g); box(0.16, 0.012, 0.22, padMat, 0, 0.006, 0, g, false); box(0.012, 0.006, 0.22, std(0x8a7a4a, 0.8), 0, 0.015, -0.08, g, false); const pen = mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.14, 10), std(0x15161a, 0.4), 0.05, 0.018, 0.02, g, false, false); pen.rotation.z = Math.PI / 2; pen.rotation.y = 0.4; };
+  const pad = (x, z, ry) => { const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; props.add(g); box(0.16, 0.012, 0.22, padMat, 0, 0.006, 0, g, false); box(0.012, 0.006, 0.22, std(0x8a7a4a, 0.8), 0, 0.015, -0.08, g, false); const pen = mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.14, 10), std(0x15161a, 0.4), 0.045, 0.0165, 0.0, g, false, false); pen.rotation.x = Math.PI / 2; pen.rotation.z = 0.15; };   // v4.7: вдоль длинной стороны блокнота, на его верху (0.012 + радиус) — раньше торчал за краем сквозь листы
 
-  pitcher(-0.55, -0.05); pitcher(0.62, 0.05);
-  ashtray(-0.15, -0.2); ashtray(0.3, 0.22); ashtray(-0.95, 0.1);
-  glass(0.05, -0.12); glass(0.42, -0.3); glass(-0.4, -0.3); glass(0.78, 0.3); glass(-0.46, 0.26); glass(-0.85, -0.28); glass(1.26, -0.05, false);   // (-0.2,0.3) — стоял сквозь левое предплечье Оппенгеймера
-  sheet(0.05, -0.17, 0.08, 3); sheet(-0.75, -0.2, -0.3, 2); sheet(0.75, -0.2, 0.5, 2);   // перед Роббом и пустыми местами
-  sheet(0.0, 0.17, 0.0, 2); sheet(-0.75, 0.22, 0.25, 1);                                 // перед нами
-  const folderStack = new THREE.Group(); folderStack.position.set(0.72, 0, 0.18); folderStack.rotation.y = -0.2; props.add(folderStack);
-  for (let i = 0; i < 3; i++) mesh(new RoundedBoxGeometry(0.26, 0.014, 0.33, 2, 0.004), i === 1 ? std(0x9aa48f, 0.8) : folderMat, (i % 2) * 0.01, 0.007 + 0.015 * i, 0, folderStack, true);
-  pad(0.05, -0.05, 3.14 + 0.1); pad(0.22, 0.1, 0.3);                                        // блокнот Робба (с ручкой) и наш
-  const cigs = new THREE.Group(); cigs.position.set(-0.3, 0, 0.12); cigs.rotation.y = 0.5; props.add(cigs);
+  // v4.7: раскладка без пересечений (скрипт проверил круги/листы с запасом; стол 2.4×0.8, всё в |z| ≤ 0.36):
+  pitcher(-0.55, 0.0); pitcher(0.5, 0.3);
+  ashtray(-0.2, -0.24); ashtray(0.3, 0.3); ashtray(-1.05, 0.1);
+  glass(-0.3, -0.12); glass(0.42, -0.3); glass(-0.95, -0.3); glass(-0.46, 0.28); glass(0.95, -0.12); glass(1.1, -0.3, false);
+  sheet(0.1, -0.24, 0.08, 3); sheet(-0.78, -0.12, -0.3, 2); sheet(0.78, -0.22, 0.5, 2);   // перед Роббом и пустыми местами
+  sheet(-0.12, 0.24, 0.0, 2); sheet(-0.78, 0.2, 0.25, 1);                                // перед нами
+  pad(0.1, 0.03, 3.14 + 0.1); pad(0.36, 0.0, 0.3);                                        // блокнот Робба (с ручкой) и наш (под кистями: x ±0.16…0.17, z 0.12…0.28)
+  const cigs = new THREE.Group(); cigs.position.set(-0.3, 0.1); cigs.rotation.y = 0.5; props.add(cigs);
   box(0.055, 0.02, 0.085, std(0xf0ece2, 0.6), 0, 0.01, 0, cigs, false); box(0.056, 0.008, 0.086, std(0xb42d2a, 0.6), 0, 0.012, 0, cigs, false);
 
   return { root, T, woodMat, wallMat, slatMat, trimMat, darkMat, frameMat, chairWood, leather, metal, paperMat, folderMat, glassMat, waterMat };
