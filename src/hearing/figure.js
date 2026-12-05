@@ -275,7 +275,7 @@ function figureMaterial(tex) {
     sh.uniforms.uSkin = { value: tex.skin || new THREE.Color(0xc9a089) };
     sh.uniforms.uHair = { value: tex.hair || new THREE.Color(0x3a3028) };
     sh.uniforms.uEye = { value: tex.eye || new THREE.Color(0x4a3220) };   // v4.6: цвет радужки (pplpaths.EYE)
-    sh.uniforms.uEyeC = { value: tex.eyec || new THREE.Vector3(0.139, 0.446, 0) };   // v4.7: центры глаз на портрете (pplpaths.EYEC): x = половина IPD (u), y = v
+    sh.uniforms.uEyeC = { value: tex.eyec || new THREE.Vector3(0.14, 0.14, 0.446) };   // v4.9: (полу-IPD левого, полу-IPD правого, v зрачков) — pplpaths.EYEC
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
         attribute float aHead; attribute float aHand;
@@ -347,8 +347,8 @@ function figureMaterial(tex) {
               // тёмная линия ресниц — тонкая (0.002 по v) и только по кромке века
               vec3 fc = f.rgb;
               for (int e = 0; e < 2; e++) {
-                vec2 c = e == 0 ? vec2(0.5 - uEyeC.x, uEyeC.y) : vec2(0.5 + uEyeC.x, uEyeC.y);
-                vec2 d = (vUvH - c) / vec2(0.78 * uEyeC.x, 0.027);
+                vec2 c = e == 0 ? vec2(0.5 - uEyeC.x, uEyeC.z) : vec2(0.5 + uEyeC.y, uEyeC.z);
+                vec2 d = (vUvH - c) / vec2(0.80 * (e == 0 ? uEyeC.x : uEyeC.y), 0.026);
                 float em = 1.0 - smoothstep(0.85, 1.0, dot(d, d));
                 float edge = c.y + 0.029 * (1.0 - 2.0 * uBlink);
                 float cov = em * smoothstep(edge - 0.004, edge + 0.004, vUvH.y);
@@ -363,25 +363,29 @@ function figureMaterial(tex) {
             // отделяем по насыщенности: кожа тёплая ((r−b)/L ≈ 0.8), белок почти серый (≈ 0.2). Белок — слоновая кость, темнее кожи века,
             // радужка — цвет uEye (радиус 18 px портрета), зрачок чёрный, сверху тень верхнего века; под моргом (веко = кожа) не красим.
             // Центры глаз u 0.37/0.63, v 0.446 (как в морге), раскрытие ≈ 100×56 px
-            vec2 ec = abs(vUvH.x - 0.5) > uEyeC.x ? vec2(0.5 + uEyeC.x, uEyeC.y) : vec2(0.5 - uEyeC.x, uEyeC.y);
-            vec2 ed = (vUvH - ec) / vec2(0.78 * uEyeC.x, 0.027);
+            float eH = vUvH.x < 0.5 ? uEyeC.x : uEyeC.y;
+            vec2 ec = vec2(0.5 + (vUvH.x < 0.5 ? -eH : eH), uEyeC.z);
+            vec2 ed = (vUvH - ec) / vec2(0.80 * eH, 0.026);
             float em2 = 1.0 - smoothstep(0.85, 1.0, dot(ed, ed));         // раскрытие глаза (эллипс по зрачкам портрета)
             float eyeW = 0.0;
             if (em2 > 0.001) {
-              // v4.8: радужка и зрачок — ПРОЦЕДУРНО (круг по uv, без textureLod/веток: на iOS textureLod давал белый овал).
-              // Текстура остаётся основой (белок, веки, ресницы), поверх — тёмный зрачок и цветная радужка uEye с лимбом и бликом
-              float edge = ec.y + 0.021 * (1.0 - 2.0 * uBlink);
+              // v4.8/v4.9: радужка и зрачок — ПРОЦЕДУРНО (круг по uv, без textureLod/веток: на iOS textureLod давал белый овал).
+              // Текстура — белок/веки/ресницы; белок в раскрытии притемняем до уровня кожи (иначе на iPhone «светится» белым)
+              float edge = ec.z + 0.021 * (1.0 - 2.0 * uBlink);
               eyeW = em2 * (1.0 - smoothstep(edge - 0.004, edge + 0.004, vUvH.y));
               vec2 px = vec2((vUvH.x - ec.x) * 640.0, (vUvH.y - ec.y) * 947.0);   // пиксели портрета
               float ir = length(px);
-              float irisT = 1.0 - smoothstep(16.0, 18.5, ir);                    // радужка r 17 px
-              float limb = smoothstep(9.0, 16.5, ir);                            // темнее к лимбу
-              float pupT = 1.0 - smoothstep(5.5, 7.0, ir);                       // зрачок r 6 px
-              float glint = 1.0 - smoothstep(1.5, 4.0, length(px - vec2(-5.0, -5.0)));   // блик слева-сверху
-              vec3 irisC = uEye * (1.35 - 0.75 * limb);
-              vec3 eye = mix(f.rgb, irisC, irisT);
-              eye = mix(eye, vec3(0.015), pupT);
-              eye = mix(eye, vec3(0.6), glint * 0.7);
+              float irisT = 1.0 - smoothstep(18.0, 22.0, ir);                    // радужка r ≈ 20 px (с запасом на неточность центра)
+              float limb = smoothstep(10.0, 20.0, ir);                           // темнее к лимбу
+              float pupT = 1.0 - smoothstep(6.5, 8.5, ir);                       // зрачок r ≈ 7.5 px
+              float glint = 1.0 - smoothstep(1.5, 4.5, length(px - vec2(-6.0, -6.0)));   // блик слева-сверху
+              float skinL = dot(texture2D(uFace, vec2(ec.x, ec.z - 0.085)).rgb, vec3(0.3, 0.59, 0.11));   // кожа под глазом
+              float eL = dot(f.rgb, vec3(0.3, 0.59, 0.11));
+              float sclK = smoothstep(skinL * 0.9, skinL * 1.4, eL) * (1.0 - irisT);   // светлее кожи на >40 % — считаем белком
+              vec3 eye = mix(f.rgb, vec3(min(eL, skinL * 1.15)) * vec3(1.0, 0.97, 0.93), sclK * 0.85);
+              eye = mix(eye, uEye * (1.30 - 0.70 * limb), irisT);
+              eye = mix(eye, vec3(0.012), pupT);
+              eye = mix(eye, vec3(0.55), glint * 0.7);
               eye *= 1.0 - 0.25 * smoothstep(-0.004, 0.024, vUvH.y - ec.y);     // тень верхнего века
               f.rgb = mix(f.rgb, eye, eyeW);
             }
@@ -597,7 +601,7 @@ export function loadPeopleTextures(renderer) {
   const load = (p) => new Promise((res, rej) => new THREE.TextureLoader().load(p, (t) => {
     t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); t.generateMipmaps = true; res(t);
   }, undefined, rej));
-  const L = (f, b, c, skin, hair, eye, eyec) => Promise.all([load(f), load(b), load(c)]).then(([front, back, face]) => ({ front, back, face, skin: new THREE.Color(skin), hair: new THREE.Color(hair), eye: new THREE.Color(eye), eyec: new THREE.Vector3(eyec[0], eyec[1], 0) }));
+  const L = (f, b, c, skin, hair, eye, eyec) => Promise.all([load(f), load(b), load(c)]).then(([front, back, face]) => ({ front, back, face, skin: new THREE.Color(skin), hair: new THREE.Color(hair), eye: new THREE.Color(eye), eyec: new THREE.Vector3(eyec[0], eyec[1], eyec[2]) }));
   loads.robb = L(PPL.robbFront, PPL.robbBack, PPL.robbFace, SKIN.robb, HAIR.robb, EYE.robb, EYEC.robb);
   loads.law = L(PPL.lawFront, PPL.lawBack, PPL.lawFace, SKIN.law, HAIR.law, EYE.law, EYEC.law);
   loads.me = L(PPL.meFront, PPL.meBack, PPL.meFace, SKIN.opp, HAIR.opp, EYE.opp, EYEC.opp);

@@ -281,15 +281,15 @@ export function buildRoom(scene, renderer) {
     for (let i = 0; i < n; i++) { const p = mesh(new THREE.PlaneGeometry(0.216, 0.28), paperMat(), (i % 2) * 0.004, 0.0012 * (i + 1), 0, g, false, true); p.rotation.x = -Math.PI / 2; p.rotation.z = (i % 3 - 1) * 0.06; }   // v4.6: зазор 1.2 мм (0.8 — z-fight «мелькание» на телефоне), разброс угла больше
     return g;
   };
-  const pad = (x, z, ry) => { const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; props.add(g); box(0.16, 0.012, 0.22, padMat, 0, 0.006, 0, g, false); box(0.012, 0.006, 0.22, std(0x8a7a4a, 0.8), 0, 0.015, -0.08, g, false); const pen = mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.14, 10), std(0x15161a, 0.4), -0.04, 0.0165, 0.0, g, false, false); pen.rotation.x = Math.PI / 2; pen.rotation.z = 0.15; };   // v4.7: вдоль длинной стороны блокнота, на его верху (0.012 + радиус) — раньше торчал за краем сквозь листы
+  const pad = (x, z, ry) => { const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; props.add(g); box(0.16, 0.012, 0.22, padMat, 0, 0.006, 0, g, false); box(0.012, 0.006, 0.22, std(0x8a7a4a, 0.8), -0.055, 0.015, -0.08, g, false); const pen = mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.14, 10), std(0x15161a, 0.4), -0.03, 0.0165, 0.0, g, false, false); pen.rotation.x = Math.PI / 2; pen.rotation.z = 0.15; };   // v4.7: вдоль длинной стороны блокнота, на его верху (0.012 + радиус) — раньше торчал за краем сквозь листы
 
   // v4.7: раскладка без пересечений (скрипт проверил круги/листы с запасом; стол 2.4×0.8, всё в |z| ≤ 0.36):
-  pitcher(-0.55, 0.0); pitcher(0.5, 0.3);
-  ashtray(-0.2, -0.24); ashtray(0.3, 0.3); ashtray(-1.05, 0.1);
+  pitcher(-0.55, 0.0); pitcher(0.62, 0.3);
+  ashtray(-0.45, -0.3); ashtray(-1.05, 0.1);   // v4.9: левее (не под рукавом Робба); (0.3,0.3) убрана — была под нашим правым предплечьем
   glass(-0.3, -0.12); glass(0.42, -0.3); glass(-0.95, -0.3); glass(-0.46, 0.28); glass(0.95, -0.12); glass(1.1, -0.3, false);
-  sheet(0.1, -0.24, 0.08, 3); sheet(-0.78, -0.12, -0.3, 2); sheet(0.78, -0.22, 0.5, 2);   // перед Роббом и пустыми местами
-  sheet(-0.12, 0.24, 0.0, 2); sheet(-0.78, 0.2, 0.25, 1);                                // перед нами
-  pad(0.1, -0.02, 3.14 + 0.1); pad(0.34, 0.04, 0.3);                                       // блокнот Робба (с ручкой, у его края) и наш (ручка — левее, не под правой кистью)
+  sheet(0.05, -0.36, 0.08, 3); sheet(-0.78, -0.12, -0.3, 2); sheet(0.78, -0.22, 0.5, 2);   // перед Роббом и пустыми местами
+  sheet(-0.78, 0.2, 0.25, 1);                                                      // v4.9: (−0.12,0.24) убраны — были под левой кистью
+  pad(0.08, -0.10, 3.14 + 0.1); pad(0.04, 0.30, 0.3);                                       // блокнот Робба (с ручкой, у его края) и наш (ручка — левее, не под правой кистью)
   const cigs = new THREE.Group(); cigs.position.set(-0.3, 0.1); cigs.rotation.y = 0.5; props.add(cigs);
   box(0.055, 0.02, 0.085, std(0xf0ece2, 0.6), 0, 0.01, 0, cigs, false); box(0.056, 0.008, 0.086, std(0xb42d2a, 0.6), 0, 0.012, 0, cigs, false);
 
